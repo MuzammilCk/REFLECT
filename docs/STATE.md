@@ -3,20 +3,19 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 001 — Home Probe**.
-- Status: NOT STARTED; repository and toolchain not inspected.
+- Status: IN PROGRESS. Build 001 only.
 - Current gate: implement the logging-only Home Probe, integrate and verify, then obtain actual C12 evidence and owner approval before Build 002.
 - Collection clock: NOT STARTED.
-- Next permitted action: Codex inspects the repository/toolchain and orchestrates the authorized build per `AGENTS.md`. Do not infer sessions, add an app list or begin later builds.
+- Next permitted action: Complete the probe, integrate, build and independently verify. Do not infer sessions, add an app list or begin later builds.
 
 ### Coordination (Codex maintains)
 
-- Common baseline / integration branch / candidate commit: not established.
-- Task directories / worker branches / worktree paths: not created; allocate only after inspection and decomposition.
-- Worker dispatch and status: none; determine actual agent availability, use up to four independent workers or provide manual dispatch handoffs.
-- Integrated build evidence: none.
-- Independent verifier: not run.
-- C12 validation / recovery route: not tested. Probe default Home only during supervised testing; restore stock Home afterwards.
-- Blockers: toolchain and actual device behavior unknown; no code or tests yet.
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline is the next task-contract commit. No candidate yet.
+- Assigned from that baseline, in integration order, followed by Codex HomeActivity wiring and integrated checks
+  - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
+  - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
+  - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
+- Build, fresh review and actual C12 recovery, installation and T01–T14 pending. Toolchain setup in progress. Restore stock Home after supervised testing.
 
 ## 2026-12-25 — initial handoff
 
@@ -35,6 +34,11 @@
 
 - Owner selected Codex as orchestrator with four available worker slots and independent verification; use only justified parallel slices. `AGENTS.md` now defines task ownership, per-build coordination directories, worktree isolation, dispatch, integration and review. `spec.md`, `context.md` and `.gitignore` unchanged.
 - No repository inspection, task allocation, branches, worktrees, agent dispatch, APK compilation or device validation has occurred as part of this documentation handoff. No stage advancement. Codex must create the task records for the authorized build, not pre-create later stages.
+
+## 2026-12-25 — Build 001 setup
+
+- No Git repository, previous tasks or app sources found. Initialized local main, preserved supplied gitignore, enabled .gitignore and checked exclusions. Git 2.56.1, ADB 1.0.41 (37.0.0p1), system JRE 25.0.5. No SDK, Gradle or JDK on PATH. Owner allowed build-tool downloads only. No device actions.
+- Single Android module, API 30 minimum, compile/target 35, Kotlin and native Views. Codex owns build files, manifest, lifecycle wiring and Back handling. Three independent contracts. No gate change.
 
 ## Append future entries
 
