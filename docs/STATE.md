@@ -3,19 +3,19 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 001 — Home Probe**.
-- Status: IN PROGRESS. Build 001 only.
-- Current gate: implement the logging-only Home Probe, integrate and verify, then obtain actual C12 evidence and owner approval before Build 002.
+- Status: Build 001 integrated and independently reviewed. WAITING FOR SUPERVISED C12 TESTS AND OWNER REVIEW.
+- Current gate: actual C12 evidence, local trace review and explicit owner approval required before Build 002.
 - Collection clock: NOT STARTED.
-- Next permitted action: Complete the probe, integrate, build and independently verify. Do not infer sessions, add an app list or begin later builds.
+- Next permitted action: Follow the [owner procedure](build001/agent3/TASK.md) on the authorized C12, beginning with stock Home identification and external recovery. Do not infer sessions, add an app list or begin later builds.
 
 ### Coordination (Codex maintains)
 
-- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. APK built on b1f3682. Recovery procedure amended after review.
-- All three handoffs reviewed and integrated from that baseline in the order below
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. APK built on b1f3682. Final reviewed candidate `741a3ba87a1d95e37a0c15c0398f7128c8af4a62` includes revised shutdown instructions.
+- All three handoffs integrated and independently verified for local readiness from that baseline in the order below
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
-- Review follow-up, lint, actual C12 recovery, installation and T01–T14 pending. See local toolchain below. Restore stock Home after supervised testing.
+- Build and local checks passed with seven lint warnings. Independent review complete with no unresolved findings. No C12 evidence yet. Installation, external recovery, Home choice, T01–T14, restoration, shutdown and trace review pending. Keep all traces local outside Git.
 
 ## 2026-12-25 — initial handoff
 
@@ -57,6 +57,12 @@
 - Candidate b1f3682. `gradle --no-daemon --max-workers=4 :app:assembleDebug` passed (33 tasks executed). APK `app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `6f579cd66f6b8a4a510212dea0193303a50ff6fa76d8818abbf44c1a1ca05140`. Gradle warned about unaccepted separate Platform-Tools package in this SDK cache. System ADB available.
 - `apksigner verify --verbose` passed v2. `aapt2 dump permissions` and `dump xmltree` showed one exported singleTask Home, no permissions or services. `bash "$CACHE/smoke/smoke.sh"` passed against compiled Gradle classes (local synthetic substitutes only). `:app:testDebugUnitTest` NO-SOURCE.
 - Fresh verifier confirmed APK, synthetic branches, ownership and recovery, recommended supervised C12 testing. One low finding accepted. Receiver can survive restoring stock Home, so the agent3 procedure now requires confirming shutdown after verifying stock. Recheck pending. No device actions or collection.
+
+## 2026-12-25 — Build 001 local verification complete
+
+- On 741a3ba, `./gradlew --offline --no-daemon --max-workers=4 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` succeeded (5 executed, 41 up-to-date). Unit tests NO-SOURCE. Local synthetic ProbeLog checks passed again. Unchanged APK hash. No device or emulator checks.
+- Lint reported 0 errors and 7 warnings in `app/build/reports/lint-results-debug.txt`. Retained API 33+ Back opt-out alongside legacy handling, pinned AGP, disabled backup without newer transfer rules (no stored data), no custom icon and three English string literals for this test probe.
+- Second independent verifier checked the amended candidate, APK and report. Low shutdown finding resolved by procedure. Ready for supervised testing only. All worker branches and clean worktrees retained. No push, stage advancement or collection.
 
 ## Append future entries
 

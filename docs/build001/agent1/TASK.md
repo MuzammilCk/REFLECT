@@ -14,7 +14,7 @@ Emit every §2 field on every line under ReflectHome at INFO, including event=..
 
 ## Progress
 
-Integrated by Codex in `cbd87dd`. Independent review and physical checks pending.
+Integrated by Codex in `cbd87dd`. Verified for supervised testing at `741a3ba`. Physical checks remain pending.
 
 Ready for integration. Base `dc3aa26895ae600ca3321db055c7795b2280b12c`, implementation `c798c5d7b386382bc16eabb2c7ccc4b465380039`. No worker blockers.
 

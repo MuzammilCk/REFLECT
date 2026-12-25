@@ -13,7 +13,7 @@ Implement internal fun Activity.showProbeScreen() in com.reflect.launcher, calle
 
 ## Progress
 
-Integrated by Codex in `bcc0941`. Independent review and physical checks pending.
+Integrated by Codex in `bcc0941`. Verified for supervised testing at `741a3ba`. Physical checks remain pending.
 
 In progress. Verified base `dc3aa26895ae600ca3321db055c7795b2280b12c` and clean branch `reflect/build001/agent2` before edits.
 
