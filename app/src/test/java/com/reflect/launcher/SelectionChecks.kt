@@ -86,8 +86,11 @@ private fun checkOrderPairAndTargetPreserved() {
     val resLine = res.formatLogLine()
     requireCheck(
         tapLine == "wallMs=${tap.wallMs} elapsedRealtimeMs=${tap.elapsedRealtimeMs} pid=4242 " +
-            "selectionId=1 sessionId=7 event=appTap component=com.example.alpha/com.example.alpha.MainActivity userSerial=0"
+            "selectionId=1 sessionId=7 event=appTap hasTarget=true"
     ) { "Unexpected tap line: $tapLine" }
+    requireCheck(tap.componentRef == "com.example.alpha/com.example.alpha.MainActivity" && tap.userSerial == 0L) {
+        "In-memory tap identity must be retained for local SQLite persistence"
+    }
     requireCheck(
         resLine == "wallMs=${res.wallMs} elapsedRealtimeMs=${res.elapsedRealtimeMs} pid=4242 " +
             "selectionId=1 sessionId=7 event=launchResult result=requested"
@@ -95,6 +98,10 @@ private fun checkOrderPairAndTargetPreserved() {
     requireCheck(!tapLine.contains("result=") && !tapLine.contains("failureCategory=")) {
         "Tap line must not contain result fields: $tapLine"
     }
+    requireCheck(
+        !tapLine.contains("component=") && !tapLine.contains("userSerial=") &&
+            !tapLine.contains("com.example.alpha") && !tapLine.contains("MainActivity")
+    ) { "Tap line must not emit package, class, or serial identifiers: $tapLine" }
     requireCheck(!resLine.contains("component=") && !resLine.contains("userSerial=") && !resLine.contains("failureCategory=")) {
         "Requested result line has unexpected fields: $resLine"
     }
@@ -171,18 +178,26 @@ private fun checkNullAndZeroSessionAssociation() {
 private fun checkUserSerialFormatting() {
     val h = RecordingHarness()
     val cases = listOf(
-        LaunchTarget("com.example.u/a", 0L) to "userSerial=0",
-        LaunchTarget("com.example.u/b", 12L) to "userSerial=12",
-        LaunchTarget("com.example.u/c", null) to "userSerial=unknown",
-        LaunchTarget("com.example.u/d", -1L) to "userSerial=unknown"
+        LaunchTarget("com.example.u/a", 0L) to 0L,
+        LaunchTarget("com.example.u/b", 12L) to 12L,
+        LaunchTarget("com.example.u/c", null) to null,
+        LaunchTarget("com.example.u/d", -1L) to null
     )
 
-    cases.forEachIndexed { index, (target, expectedToken) ->
+    cases.forEachIndexed { index, (target, expectedInMemorySerial) ->
         h.invoke(target, sessionId = 5L) { LaunchRequestResult.Requested }
-        val tapLine = h.records[index * 2].formatLogLine()
-        requireCheck(tapLine.endsWith(" $expectedToken")) {
-            "Expected $expectedToken on tap line, got: $tapLine"
+        val tap = h.records[index * 2]
+        requireCheck(tap.userSerial == expectedInMemorySerial) {
+            "Expected in-memory userSerial=$expectedInMemorySerial, got: ${tap.userSerial}"
         }
+        val tapLine = tap.formatLogLine()
+        requireCheck(tapLine.endsWith(" event=appTap hasTarget=true")) {
+            "Expected non-identifying appTap line, got: $tapLine"
+        }
+        requireCheck(
+            !tapLine.contains("userSerial=") && !tapLine.contains("component=") &&
+                !tapLine.contains("com.example.u")
+        ) { "Tap line leaked target identity: $tapLine" }
     }
 }
 
@@ -278,15 +293,30 @@ private fun checkLogTokenSanitizationAndMissingResultFallback() {
     val dirty = LaunchTarget("com.example.bad/has space=eq\ntab\t", 0L)
     h.invoke(dirty, sessionId = 1L) { LaunchRequestResult.Requested }
 
-    val tapLine = h.records[0].formatLogLine()
-    requireCheck(tapLine.contains("component=com.example.bad/has_space_eq_tab_")) {
-        "Expected sanitized component token, got: $tapLine"
+    val dirtyTap = h.records[0]
+    requireCheck(dirtyTap.componentRef == "com.example.bad/has_space_eq_tab_") {
+        "Expected sanitized in-memory componentRef, got: ${dirtyTap.componentRef}"
     }
+    val tapLine = dirtyTap.formatLogLine()
+    requireCheck(tapLine.endsWith("event=appTap hasTarget=true")) {
+        "Expected non-identifying tap line, got: $tapLine"
+    }
+    requireCheck(
+        !tapLine.contains("component=") && !tapLine.contains("userSerial=") &&
+            !tapLine.contains("com.example.bad") && !tapLine.contains("has_space_eq_tab_")
+    ) { "Tap line leaked sanitized componentRef: $tapLine" }
 
     val emptyComponent = LaunchTarget("", 0L)
     h.invoke(emptyComponent, sessionId = 1L) { LaunchRequestResult.Requested }
-    requireCheck(h.records[2].formatLogLine().contains("component=unknown")) {
-        "Expected empty component sanitized to unknown"
+    requireCheck(h.records[2].componentRef == SelectionRecord.UNKNOWN) {
+        "Expected empty component sanitized to unknown in memory"
+    }
+    val emptyTapLine = h.records[2].formatLogLine()
+    requireCheck(emptyTapLine.endsWith("event=appTap hasTarget=false")) {
+        "Expected hasTarget=false for empty component, got: $emptyTapLine"
+    }
+    requireCheck(!emptyTapLine.contains("component=") && !emptyTapLine.contains("userSerial=")) {
+        "Empty-component tap line must not emit component= or userSerial=: $emptyTapLine"
     }
 
     val missingOutcome = SelectionRecord(
@@ -303,6 +333,60 @@ private fun checkLogTokenSanitizationAndMissingResultFallback() {
     ) { "Missing outcome must fail safely, not claim requested" }
 }
 
+private fun checkV06NoIdentifiersInAppTapLogLine() {
+    val h = RecordingHarness()
+    val pkg = "com.private.sample"
+    val cls = "com.private.sample.SecretActivity"
+    val serial = 98765L
+    val target = LaunchTarget("$pkg/$cls", serial)
+
+    h.invoke(target, sessionId = 42L) { LaunchRequestResult.Requested }
+    h.invoke(LaunchTarget("   ", -1L), sessionId = 43L) { LaunchRequestResult.Requested }
+    h.invoke(LaunchTarget("", null), sessionId = 44L) { LaunchRequestResult.Requested }
+
+    val tap = h.records[0]
+    val res = h.records[1]
+    val tapLine = tap.formatLogLine()
+    val resLine = res.formatLogLine()
+
+    // In-memory identity stays intact for SQLite launch_events persistence.
+    requireCheck(tap.componentRef == "$pkg/$cls" && tap.userSerial == serial) {
+        "Expected in-memory identity preserved: componentRef=${tap.componentRef}, userSerial=${tap.userSerial}"
+    }
+    // Logcat lines contain zero component=/userSerial=/package/class/serial substrings.
+    for (line in listOf(tapLine, resLine)) {
+        requireCheck(
+            !line.contains("component=") &&
+                !line.contains("userSerial=") &&
+                !line.contains(pkg) &&
+                !line.contains(cls) &&
+                !line.contains("SecretActivity") &&
+                !line.contains(serial.toString())
+        ) { "V06 leak detected in log line: $line" }
+    }
+    requireCheck(
+        tapLine == "wallMs=${tap.wallMs} elapsedRealtimeMs=${tap.elapsedRealtimeMs} pid=4242 " +
+            "selectionId=1 sessionId=42 event=appTap hasTarget=true"
+    ) { "Unexpected V06 tap line: $tapLine" }
+    requireCheck(
+        resLine == "wallMs=${res.wallMs} elapsedRealtimeMs=${res.elapsedRealtimeMs} pid=4242 " +
+            "selectionId=1 sessionId=42 event=launchResult result=requested"
+    ) { "Unexpected V06 result line: $resLine" }
+
+    val blankTap = h.records[2]
+    requireCheck(blankTap.userSerial == null) { "Negative serial must normalize to null in memory" }
+    requireCheck(blankTap.formatLogLine().endsWith("event=appTap hasTarget=false")) {
+        "Blank target should log hasTarget=false: ${blankTap.formatLogLine()}"
+    }
+    val emptyTap = h.records[4]
+    requireCheck(emptyTap.componentRef == SelectionRecord.UNKNOWN && emptyTap.userSerial == null) {
+        "Empty/null target must keep unknown/null in memory"
+    }
+    requireCheck(emptyTap.formatLogLine().endsWith("event=appTap hasTarget=false")) {
+        "Empty target should log hasTarget=false: ${emptyTap.formatLogLine()}"
+    }
+}
+
 fun runSelectionChecks(): Int {
     val checks = listOf(
         "orderPairAndTargetPreserved" to ::checkOrderPairAndTargetPreserved,
@@ -314,7 +398,8 @@ fun runSelectionChecks(): Int {
         "failureCategoriesPreservedSeparately" to ::checkFailureCategoriesPreservedSeparately,
         "thrownExceptionDoesNotLeakDetailsOrDropResult" to ::checkThrownExceptionDoesNotLeakDetailsOrDropResult,
         "recoveryAfterFailures" to ::checkRecoveryAfterFailures,
-        "logTokenSanitizationAndMissingResultFallback" to ::checkLogTokenSanitizationAndMissingResultFallback
+        "logTokenSanitizationAndMissingResultFallback" to ::checkLogTokenSanitizationAndMissingResultFallback,
+        "v06NoIdentifiersInAppTapLogLine" to ::checkV06NoIdentifiersInAppTapLogLine
     )
     for ((name, check) in checks) {
         try {

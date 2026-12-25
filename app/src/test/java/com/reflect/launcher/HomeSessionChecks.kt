@@ -283,5 +283,40 @@ fun main() {
         check(outputs.count { it.boundaryEvent is SessionBoundaryEvent.Exit } == 1)
     }
 
+    // receiverUnregistrationFailed emits a Gap while listener is attached and keeps bootCount=null.
+    val defaultObs = HomeSession.Observation(
+        "onStop", null, 1L, 2L, 3, 4, true, true, false, false
+    )
+    check(defaultObs.bootCount == null)
+    with(Visit(processRunId = "run-unreg")) {
+        val observedBoundaries = mutableListOf<SessionBoundaryEvent>()
+        create()
+        enter(1)
+        val unregLine = send("receiverUnregistrationFailed", bootCount = null)
+        check(unregLine?.endsWith("reason=receiverUnregistrationFailed") == true) {
+            "Unexpected unregistration gap line: $unregLine"
+        }
+        val unregEvent = outputs.last().boundaryEvent as SessionBoundaryEvent.Gap
+        observedBoundaries.add(unregEvent)
+        check(unregEvent.code == SessionGapCodes.RECEIVER_UNREGISTRATION_FAILED)
+        check(unregEvent.sessionSeq == 1L && unregEvent.sessionKey == key(1))
+        check(unregEvent.bootCount == null)
+        check(observedBoundaries.single() is SessionBoundaryEvent.Gap)
+
+        val exitLine = send("onStop", bootCount = null)
+        check(exitLine?.endsWith("reason=stopped") == true)
+        val exit = outputs.last().boundaryEvent as SessionBoundaryEvent.Exit
+        check(exit.bootCount == null)
+        check(exit.gapFlags == listOf(SessionGapCodes.RECEIVER_UNREGISTRATION_FAILED))
+
+        val idleUnregLine = send("receiverUnregistrationFailed", bootCount = null)
+        check(idleUnregLine?.endsWith("reason=receiverUnregistrationFailed") == true)
+        check("sessionId=" !in idleUnregLine!! && "sessionKey=" !in idleUnregLine)
+        val idleUnregEvent = outputs.last().boundaryEvent as SessionBoundaryEvent.Gap
+        check(idleUnregEvent.code == SessionGapCodes.RECEIVER_UNREGISTRATION_FAILED)
+        check(idleUnregEvent.sessionSeq == null && idleUnregEvent.sessionKey == null)
+        check(idleUnregEvent.bootCount == null)
+    }
+
     println("HomeSessionChecks: PASS")
 }
