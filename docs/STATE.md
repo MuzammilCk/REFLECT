@@ -10,8 +10,8 @@
 
 ### Coordination (Codex maintains)
 
-- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline is the next task-contract commit. No candidate yet.
-- Assigned from that baseline, in integration order, followed by Codex HomeActivity wiring and integrated checks
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. No candidate yet.
+- Dispatched to three agents from that baseline, in integration order, followed by Codex HomeActivity wiring and integrated checks
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
