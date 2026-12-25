@@ -20,7 +20,7 @@
 | 3 · Tap, launch request, result and synthetic checks | `docs/build002/agent3/TASK.md` | `reflect/build002/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent3` |
 | 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
 
-- Integrate in order 1 → 2 → 3 → 4 with the reviewed corrections. Check combined work before final wiring. The owner's follow-up supersedes the planned second external dispatch.
+- Integrated in order 1 → 2 → 3 → 4. The owner's follow-up supersedes the planned second external dispatch.
 - No candidate or verifier yet. Fresh read-only review follows integrated wiring and checks. All Build 002 C12 checks and owner acceptance pending. No raw traces needed by workers.
 
 ### Build 001 — archived coordination
@@ -121,6 +121,11 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 ## 2026-12-25 — Build 002 integration authorization
 
 - Following the recorded review, owner directed Codex to finish the remaining work and fixes. This covers the outstanding corrections, tests, recovery procedure and planned wiring within Build 002. No change to frozen semantics, review independence, device gate or collection authority.
+
+## 2026-12-25 — Integrated wave 1
+
+- Local merges on main, in order, were `ef8df3e` (sessions and corrected Kotlin checks), `6a08c40` (stale row and load invalidation with helper checks), `88c6505` (Agent 3 unchanged) and `1fd1afa` (test procedure and recovery corrections). No mechanical conflicts. Codex authored the corrections on main. Original handoffs remain intact in history.
+- Before wiring, the same offline Gradle command as branch review succeeded, lint 0 errors / 16 warnings. Ran HomeSessionChecksKt, LauncherScreenChecksKt and SelectionChecksKt directly with the same cached Java classpath. All passed. All 12 procedure shell blocks passed bash -n. No ADB execution.
 
 ## Append future entries
 

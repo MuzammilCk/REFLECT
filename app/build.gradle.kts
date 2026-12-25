@@ -11,8 +11,8 @@ android {
         applicationId = "com.reflect.launcher"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "001"
+        versionCode = 2
+        versionName = "002"
     }
 
     compileOptions {

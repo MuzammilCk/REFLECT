@@ -6,13 +6,18 @@ import android.os.Bundle
 
 class HomeActivity : Activity() {
     private lateinit var probe: ProbeLog
+    private lateinit var screen: LauncherScreen
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         probe = ProbeLog(this)
         probe.record("onCreate")
         probe.register()
-        showProbeScreen()
+        val launcher = AppLaunch(this)
+        screen = LauncherScreen(this) { component, user ->
+            launcher.select(component, user, probe.currentSessionId)
+        }
+        screen.show()
     }
 
     override fun onStart() {
@@ -23,10 +28,12 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         probe.record("onResume")
+        screen.refresh()
     }
 
     override fun onPause() {
         probe.record("onPause")
+        screen.pause()
         super.onPause()
     }
 
@@ -38,6 +45,7 @@ class HomeActivity : Activity() {
     override fun onDestroy() {
         probe.record("onDestroy")
         probe.unregister()
+        screen.close()
         super.onDestroy()
     }
 

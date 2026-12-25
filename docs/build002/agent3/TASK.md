@@ -72,3 +72,7 @@ Before each local commit stage only assigned files, inspect `git diff --cached -
 - No C12/device execution, no Logcat capture, no end-to-end verification with Agents 1 and 2, and no scoring/collection.
 - Blocked: wave 2 Activity wiring (`HomeActivity.kt`, `ProbeScreen.kt`, `AndroidManifest.xml`, `app/build.gradle.kts`) was NOT performed and remains blocked pending wave 1 integration and renewed dispatch.
 - Shared control files, other worker task records, wrapper, build config and manifest were left untouched.
+
+### Codex integration and wiring
+
+Integrated the worker's wave 1 launch contribution unchanged. The owner then assigned completion to Codex, superseding the blocked follow-up above. On main Codex connected the explicit list callback to AppLaunch with the session ID read at activation, added show, refresh, pause and close calls, and retired the old probe screen after comparing both recovery routes, fallback, failure feedback, guidance and insets. Back and raw lifecycle diagnostics remain intact. Build identification is REFLECT Bare Launcher, version 002, code 2. See docs/STATE.md for evidence and remaining independent and physical verification.

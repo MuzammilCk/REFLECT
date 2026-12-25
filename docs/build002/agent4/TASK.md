@@ -212,7 +212,7 @@ adb shell getprop ro.build.version.sdk
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
-Record locally in private `notes.txt` (never in Git):
+Keep these notes private outside Git. Copy them to the private directory created in Step 4 once available:
 - Verified model (compare against `RMX2189`)
 - Android release and API level (must be `>= 30`)
 - Realme UI version and RAM (from Settings → About phone)
@@ -234,13 +234,13 @@ sha256sum "$APK"
 "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
 "$BUILD_TOOLS/aapt2" dump permissions "$APK"
 "$BUILD_TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
-"$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E '^(package:|application-label:)'
+"$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
 ```
 
 Check manually against the verifier report before installing:
 - SHA-256 matches `EXPECTED_SHA256` verbatim.
 - `package:` shows `name='com.reflect.launcher'`, expected Build 002 `versionCode` and `versionName`.
-- Record the exact `application-label:` value — use **this** label in Home picker and Force Stop (do not assume Build 001's `"REFLECT Home Probe"`).
+- Check the label on the `application:` line against the manifest. This candidate uses **REFLECT Bare Launcher**. Use the verified label in the Home picker and app settings.
 - Require successful signature verification. Inspect the manifest tree for a single exported singleTask HomeActivity with MAIN, HOME and DEFAULT. Stop on any mismatch, new permission, service, static receiver or unapproved `<queries>`.
 
 Install/update safely while stock Home is active:
