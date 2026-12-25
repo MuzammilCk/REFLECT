@@ -17,6 +17,9 @@ internal class ProbeLog(private val activity: Activity) {
     private val instanceId = ++lastInstanceId
     private var registered = false
 
+    // Read-only current eligible opportunity ID for later Activity wiring. Main thread only.
+    val currentSessionId: Long? get() = HomeSession.currentSessionId
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -60,10 +63,14 @@ internal class ProbeLog(private val activity: Activity) {
     fun record(event: String, value: Boolean? = null) {
         val wallMs = System.currentTimeMillis()
         val elapsedMs = SystemClock.elapsedRealtime()
-        val focus = snapshot { activity.hasWindowFocus() }
-        val interactive = snapshot { activity.getSystemService(PowerManager::class.java)?.isInteractive }
-        val keyguardLocked = snapshot { activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked }
-        val deviceLocked = snapshot { activity.getSystemService(KeyguardManager::class.java)?.isDeviceLocked }
+        val focusBool = snapshotBool { activity.hasWindowFocus() }
+        val interactiveBool = snapshotBool { activity.getSystemService(PowerManager::class.java)?.isInteractive }
+        val keyguardLockedBool = snapshotBool { activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked }
+        val deviceLockedBool = snapshotBool { activity.getSystemService(KeyguardManager::class.java)?.isDeviceLocked }
+        val focus = focusBool?.toString() ?: "unknown"
+        val interactive = interactiveBool?.toString() ?: "unknown"
+        val keyguardLocked = keyguardLockedBool?.toString() ?: "unknown"
+        val deviceLocked = deviceLockedBool?.toString() ?: "unknown"
         val argument = if (value == null) "" else " value=$value"
         Log.i(
             "ReflectHome",
@@ -71,12 +78,48 @@ internal class ProbeLog(private val activity: Activity) {
                 "instanceId=$instanceId event=$event$argument windowFocus=$focus " +
                 "interactive=$interactive keyguardLocked=$keyguardLocked deviceLocked=$deviceLocked"
         )
+
+        // Feed one observation per event to the session state machine.
+        val obs = HomeSession.Observation(
+            event = event,
+            value = value,
+            wallMs = wallMs,
+            elapsedRealtimeMs = elapsedMs,
+            pid = Process.myPid(),
+            instanceId = instanceId,
+            windowFocus = focusBool,
+            interactive = interactiveBool,
+            keyguardLocked = keyguardLockedBool,
+            deviceLocked = deviceLockedBool
+        )
+        val transition = HomeSession.observe(obs)
+        transition?.let { emitSessionDiagnostic(it, wallMs, elapsedMs) }
     }
 
-    private inline fun snapshot(read: () -> Boolean?): String = try {
-        read()?.toString() ?: "unknown"
+    private fun emitSessionDiagnostic(transition: HomeSession.Transition, wallMs: Long, elapsedMs: Long) {
+        when (transition.reason) {
+            "homeEntry" -> {
+                Log.i(
+                    "ReflectHome",
+                    "event=homeEntry sessionId=${transition.sessionId} pid=${Process.myPid()} " +
+                        "wallMs=$wallMs elapsedRealtimeMs=$elapsedMs"
+                )
+            }
+            "lock" -> {
+                Log.i(
+                    "ReflectHome",
+                    "event=homeExit sessionId=${transition.sessionId} pid=${Process.myPid()} " +
+                        "wallMs=$wallMs elapsedRealtimeMs=$elapsedMs reason=lock"
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    private inline fun snapshotBool(read: () -> Boolean?): Boolean? = try {
+        read()
     } catch (_: RuntimeException) {
-        "unknown"
+        null
     }
 
     private companion object {
