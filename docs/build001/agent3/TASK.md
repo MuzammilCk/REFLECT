@@ -13,7 +13,9 @@ Write the owner-facing procedure in this TASK.md only. Cover §2.1 prerequisites
 
 ## Progress
 
-In progress from dc3aa26895ae600ca3321db055c7795b2280b12c. Physical checks pending.
+- Ready for integration from baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Procedure committed as 8f9ff865a8dd0a2d7d048d00f8673884cb00ab42.
+- Reviewed the checklist against §2.1. Inline Python assertions matched all 14 scenario IDs and checked the order of stock identification, recovery, capture, switch and restoration. All four shell blocks passed `bash -n` syntax checks. Reviewed `git diff --cached` and passed `git diff --cached --check`.
+- No assignment blockers. Codex handles integrated build and review. No device or ADB commands run. Installation, recovery and T01–T14 await the owner with an authorized C12.
 
 ## Owner procedure · Build 001 only
 
