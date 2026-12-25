@@ -10,7 +10,7 @@
 
 ### Build 002 — coordination
 
-- Integration branch `main`. Authorization `9a69a85`, unchanged owner rules committed at `b365f82`. Common wave 1 baseline is the direct child of `b365f82` adding the four contracts below.
+- Integration branch `main`. Authorization `9a69a85`, unchanged owner rules committed at `b365f82`. Common wave 1 baseline `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` contains all four contracts.
 - All four assigned in parallel, without cross-branch dependencies. Worktrees are separate checkouts, not permission boundaries. Only contract paths are writable.
 
 | Worker and deliverable | Task | Branch | Worktree |
@@ -107,6 +107,7 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 
 - Owner requested manual Gate A orchestration. Inspected controls, Build 001 handoffs, Git log, status, worktrees and app sources. Compared with `741a3ba` using `git diff --name-only` on app and build paths, with no differences. Preserved the sole pending edit, the owner's AGENTS.md rules, unchanged. No unreviewed launcher implementation found.
 - Verified cached Corretto JDK 17.0.21.1, SDK 35 rev 2, Build Tools 34.0.0, Gradle 8.9 distribution, AGP 8.7.3 and Kotlin plugin 2.0.21 availability. System ADB 1.0.41. Prepared four non-overlapping contracts under `docs/build002/`. No code, build, test, device, verifier or collection activity.
+- Created four local branches and sibling worktrees at `b82b902` with `git worktree add -b`. Checked branch, HEAD and clean status in each, compared all controls and contracts with `cmp` and reviewed staged paths and diffs. All matched. No workers launched. Awaiting manual wave 1 handoffs.
 
 ## Append future entries
 
