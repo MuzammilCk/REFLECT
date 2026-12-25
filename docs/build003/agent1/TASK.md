@@ -68,4 +68,51 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
 
 ## Progress
 
-Status: assigned (Wave 1 — awaiting owner dispatch).
+Status: **ready for integration** (Wave 1).
+
+### Baseline and implementation commit
+
+- Baseline HEAD verified before editing: `547fd68a708bc507f0e15a0419713e1d09c53b51` on branch `reflect/build003/agent1` (clean status).
+- Implementation + checks commit: `302367df9b8cbefddde325a3b946550633115898`.
+
+### Changes
+
+- `HomeSession.kt`: added `isFinishing`, `timezoneId`, `utcOffsetMs`, nullable `bootCount` to `Observation` with compatibility defaults; `processRunId` constructor (pure Kotlin); `sessionKey` / `currentSessionKey`; `observeEvent` returning `SessionObservationResult` while `observe` still returns the diagnostic string. F1: `staleInstance` gap omits `sessionId`/`sessionKey` and attaches no session. F2: non-config `onDestroy` with an open visit exits with `destroyedWithoutStop` and clears the visit; config `onDestroy(changingConfigurations=true)` keeps the visit and emits `receiverDetached`. F4: `USER_PRESENT` clears `screenOff` only with explicit `keyguardLocked=false && deviceLocked=false`; entry gating unchanged; `SCREEN_ON` still never enters. Gap flags accumulate per visit for `home_sessions.gap_flag`.
+- `SessionEvents.kt` (new, pure Kotlin): `generateProcessRunId` with injectable provider; fixed gap-code and termination-reason constants; `SessionObservationResult`; sealed `SessionBoundaryEvent` (`Entry`, `Exit`, `Gap`) with Schema v1 fields; `formatRawEventLine` raw-line helper.
+- `ProbeLog.kt`: exposed companion `processRunId`, `currentSessionKey`, optional `onBoundaryEvent` listener (sync, exception-safe, no I/O); F5 passes `changingConfigurations`/`isFinishing` for `onStop`/`onDestroy` and appends them to raw `ReflectHome` lines; captures timezone ID, UTC offset at `wallMs`, and safe nullable `Settings.Global.BOOT_COUNT`. Existing API (`ProbeLog(activity)`, `register()`, `unregister()`, `record()`, `currentSessionId`) preserved.
+- `HomeSessionChecks.kt`: updated existing transition checks for the new `sessionKey` diagnostic token and `changing=true` on the configuration-change destroy; added F1/F2/F4/F5 checks and durable-ID, wall-clock jump, timezone/offset/nullable bootCount and no-selection Entry+Exit checks.
+- `HomeActivity.kt`, `AppLaunch.kt`, `LauncherScreen.kt`, `Selection.kt`, manifest, Gradle, and all other paths untouched.
+
+### Commands and actual results
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+# BUILD SUCCESSFUL (45 actionable tasks; exit 0)
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.HomeSessionChecksKt
+# HomeSessionChecks: PASS (exit 0)
+```
+
+- Lint: no findings in touched files; existing unrelated manifest warning remains.
+- `:app:testDebugUnitTest` not run as a test source; no JUnit runner in the offline cache (0 JUnit tests).
+- Pure-Kotlin check: no `import android` lines in `HomeSession.kt` or `SessionEvents.kt`.
+- Stage/commit checks: `git diff --cached --name-only` showed only the four assigned paths; `git diff --cached --check` clean; privacy scan found no sensitive data.
+
+### Unrun checks
+
+- No physical C12 / ADB / Logcat verification; `Settings.Global.BOOT_COUNT`, real `isChangingConfigurations`/`isFinishing` values, and receiver API 30/35 behavior are only checked by inspection and compilation.
+- No device or emulator validation of `USER_PRESENT`/`SCREEN_OFF` ordering.
+
+### Provisional assumptions (for Build 004 C12 trace review)
+
+- `destroyedWithoutStop` is provisional: any non-configuration `onDestroy` with an open visit closes it; verify real C12 traces before freezing.
+- `USER_PRESENT` clears `screenOff` only on explicit `keyguardLocked=false && deviceLocked=false`.
+- `SCREEN_ON` never creates or resumes a Home entry on its own.
+- Session sequence starts at 1 per process run; cross-process continuity is never claimed; `processRunId` comes from a random UUID per process start (no disk I/O).
+
+### Blockers and handoff notes
+
+- No blockers. Wave 2 wiring (Activity, AppLaunch, persistence handoff) remains outside this task.
+- Handoff: worktree left intact; no merge, push, or stage changes. Final `git status --short --branch` after the progress commit recorded in the handoff response.
