@@ -10,15 +10,23 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import java.util.TimeZone
 
-internal class ProbeLog(private val activity: Activity) {
-    // One logger per Activity, constructed on the main thread. IDs restart per process.
+internal class ProbeLog(
+    private val activity: Activity,
+    var onBoundaryEvent: ((SessionBoundaryEvent) -> Unit)? = null
+) {
+    // One logger per Activity, constructed on the main thread. Instance IDs restart per process.
     private val instanceId = ++lastInstanceId
     private var registered = false
 
     // Read-only current eligible opportunity ID for later Activity wiring. Main thread only.
     val currentSessionId: Long? get() = sessions.currentSessionId(instanceId)
+
+    // Durable process-scoped session key ("$processRunId:$sessionSeq") when eligible.
+    val currentSessionKey: String? get() = sessions.currentSessionKey(instanceId)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -63,20 +71,34 @@ internal class ProbeLog(private val activity: Activity) {
     fun record(event: String, value: Boolean? = null) {
         val wallMs = System.currentTimeMillis()
         val elapsedMs = SystemClock.elapsedRealtime()
+        val pid = Process.myPid()
         val focusBool = snapshotBool { activity.hasWindowFocus() }
         val interactiveBool = snapshotBool { activity.getSystemService(PowerManager::class.java)?.isInteractive }
         val keyguardLockedBool = snapshotBool { activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked }
         val deviceLockedBool = snapshotBool { activity.getSystemService(KeyguardManager::class.java)?.isDeviceLocked }
-        val focus = focusBool?.toString() ?: "unknown"
-        val interactive = interactiveBool?.toString() ?: "unknown"
-        val keyguardLocked = keyguardLockedBool?.toString() ?: "unknown"
-        val deviceLocked = deviceLockedBool?.toString() ?: "unknown"
-        val argument = if (value == null) "" else " value=$value"
+        val configOrDestroy = event == "onStop" || event == "onDestroy"
+        val changingConfigurations = configOrDestroy && activity.isChangingConfigurations
+        val isFinishing = configOrDestroy && activity.isFinishing
+        val timezone = TimeZone.getDefault()
+        val timezoneId = timezone.id
+        val utcOffsetMs = timezone.getOffset(wallMs)
+        val bootCount = readBootCount()
         Log.i(
             "ReflectHome",
-            "wallMs=$wallMs elapsedRealtimeMs=$elapsedMs pid=${Process.myPid()} " +
-                "instanceId=$instanceId event=$event$argument windowFocus=$focus " +
-                "interactive=$interactive keyguardLocked=$keyguardLocked deviceLocked=$deviceLocked"
+            formatRawEventLine(
+                wallMs = wallMs,
+                elapsedRealtimeMs = elapsedMs,
+                pid = pid,
+                instanceId = instanceId,
+                event = event,
+                value = value,
+                windowFocus = focusBool,
+                interactive = interactiveBool,
+                keyguardLocked = keyguardLockedBool,
+                deviceLocked = deviceLockedBool,
+                changingConfigurations = changingConfigurations,
+                isFinishing = isFinishing
+            )
         )
 
         // Feed one observation per event to the session state machine.
@@ -85,15 +107,36 @@ internal class ProbeLog(private val activity: Activity) {
             value = value,
             wallMs = wallMs,
             elapsedRealtimeMs = elapsedMs,
-            pid = Process.myPid(),
+            pid = pid,
             instanceId = instanceId,
             windowFocus = focusBool,
             interactive = interactiveBool,
             keyguardLocked = keyguardLockedBool,
             deviceLocked = deviceLockedBool,
-            changingConfigurations = event == "onStop" && activity.isChangingConfigurations
+            changingConfigurations = changingConfigurations,
+            isFinishing = isFinishing,
+            timezoneId = timezoneId,
+            utcOffsetMs = utcOffsetMs,
+            bootCount = bootCount
         )
-        sessions.observe(obs)?.let { Log.i("ReflectHome", it) }
+        val result = sessions.observeEvent(obs) ?: return
+        result.diagnostic?.let { Log.i("ReflectHome", it) }
+        result.boundaryEvent?.let { boundary ->
+            val listener = onBoundaryEvent ?: return@let
+            try {
+                // Wave 2 hands off to a background SQLite writer; keep it non-crashing.
+                listener(boundary)
+            } catch (_: RuntimeException) {
+                // Persistence handoff must never crash Home or block recovery.
+            }
+        }
+    }
+
+    // BOOT_COUNT is optional evidence; never required and never throws.
+    private fun readBootCount(): Int? = try {
+        Settings.Global.getInt(activity.contentResolver, Settings.Global.BOOT_COUNT)
+    } catch (_: Exception) {
+        null
     }
 
     private inline fun snapshotBool(read: () -> Boolean?): Boolean? = try {
@@ -102,8 +145,10 @@ internal class ProbeLog(private val activity: Activity) {
         null
     }
 
-    private companion object {
-        val sessions = HomeSession()
-        var lastInstanceId = 0
+    companion object {
+        // One process-wide run ID; generated once per process start with zero disk I/O.
+        val processRunId: String = generateProcessRunId()
+        private val sessions = HomeSession(processRunId = processRunId)
+        private var lastInstanceId = 0
     }
 }
