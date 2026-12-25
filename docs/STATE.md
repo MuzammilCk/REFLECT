@@ -10,12 +10,12 @@
 
 ### Coordination (Codex maintains)
 
-- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. HomeActivity wired. Integrated Gradle checks pending.
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. Gradle assembly in progress.
 - All three handoffs reviewed and integrated from that baseline in the order below
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
-- Build, fresh review and actual C12 recovery, installation and T01–T14 pending. Toolchain setup in progress. Restore stock Home after supervised testing.
+- Build, fresh review and actual C12 recovery, installation and T01–T14 pending. See local toolchain below. Restore stock Home after supervised testing.
 
 ## 2026-12-25 — initial handoff
 
@@ -45,6 +45,12 @@
 - Reviewed commits, paths, task notes and source against contracts. Merged agent1 b32c96c → cbd87dd, agent2 b1abf5b → bcc0941, agent3 6638578 → a02db3a. Codex added HomeActivity lifecycle calls and Back handling. Worktrees retained.
 - Inline Python source checks passed for manifest scope, callbacks, receiver calls/actions, log keys, intent access, Back and T01–T14 coverage. Procedure shell blocks passed bash -n. Static checks only. Owner procedure in agent3/TASK.md. No raw data or device evidence.
 - Gradle build and fresh review pending. No stage transition.
+
+## 2026-12-25 — Local toolchain
+
+- Owner accepted the Android SDK license and authorized local installation. Verified distribution checksums for Corretto 17.0.21.1, Gradle 8.9, Android Platform 35 rev 2 and Build Tools 34.0.0. Generated wrapper, verified `./gradlew --offline --version`. Project uses AGP 8.7.3 and Kotlin 2.0.21.
+- In this checkout use `export CACHE="$HOME/.cache/reflect-build001"`, then `export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"`. The tool cache is outside Git.
+- Preliminary compile of all three sources with Gradle's embedded Kotlin 1.9.23 against android.jar 35 passed. Local synthetic JVM ProbeLog checks with substitute Android classes passed both SDK_INT branches (30/35), including allowlisting, repeat registration/cleanup, exception handling and instance IDs. No actual Android runtime evidence.
 
 ## Append future entries
 
