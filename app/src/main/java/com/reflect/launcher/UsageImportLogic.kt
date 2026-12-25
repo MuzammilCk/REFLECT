@@ -467,20 +467,28 @@ internal object UsageImportLogic {
         // homeEntryWallMs do NOT trigger this and are strictly ignored.
         var inStreamClockJump = clockJumpDetected
         if (!inStreamClockJump && events.size > 1) {
-            val orderedByStream = events.sortedWith(
-                compareBy<UsageEventRecord>(
-                    { it.batchOrder ?: Long.MIN_VALUE },
-                    { it.originalOrderIndex }
+            // Scope the in-stream backward-jump check to each importBatchId. Overlapping
+            // batches (or rows read back from SQLite with batchOrder == null) must never be
+            // merged into one stream, or an event after homeEntry in one batch followed by
+            // an earlier event in another batch would flag a false clockJump.
+            for (batchEvents in events.groupBy { it.importBatchId }.values) {
+                if (batchEvents.size <= 1) continue
+                val orderedByStream = batchEvents.sortedWith(
+                    compareBy<UsageEventRecord>(
+                        { it.batchOrder ?: Long.MIN_VALUE },
+                        { it.originalOrderIndex }
+                    )
                 )
-            )
-            var sawAfterHome = false
-            for (event in orderedByStream) {
-                if (event.eventWallMs > homeEntryWallMs) {
-                    sawAfterHome = true
-                } else if (sawAfterHome) {
-                    inStreamClockJump = true
-                    break
+                var sawAfterHome = false
+                for (event in orderedByStream) {
+                    if (event.eventWallMs > homeEntryWallMs) {
+                        sawAfterHome = true
+                    } else if (sawAfterHome) {
+                        inStreamClockJump = true
+                        break
+                    }
                 }
+                if (inStreamClockJump) break
             }
         }
 

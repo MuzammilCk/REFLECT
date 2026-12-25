@@ -26,6 +26,10 @@ internal class CatalogueTracker(
     private val historyProvider: (() -> List<CatalogueEntryRecord>)? = null,
     private val nextSeqProvider: (() -> Long)? = null,
     private val onScanResult: ((CatalogueScanResult) -> Unit)? = null,
+    // Optional serializer used by the process-scoped coordinator so baseline load, diff and
+    // batch append run serialized through the single store writer and rapid callbacks can
+    // never collide on catalogue_seq.
+    private val storageSerializer: ((() -> Unit) -> Unit)? = null,
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -161,6 +165,15 @@ internal class CatalogueTracker(
     }
 
     private fun runSingleScan(forceSnapshot: Boolean) {
+        val serializer = storageSerializer
+        if (serializer != null) {
+            serializer { runSingleScanSerialized(forceSnapshot) }
+        } else {
+            runSingleScanSerialized(forceSnapshot)
+        }
+    }
+
+    private fun runSingleScanSerialized(forceSnapshot: Boolean) {
         val baseline = loadBaselineHistory() ?: return
         val nextSeq = loadNextSeq()
 
@@ -276,7 +289,11 @@ internal class CatalogueTracker(
             } else {
                 val entries = ArrayList<RawCatalogueEntry>(activities.size)
                 for (info in activities) {
-                    val component = info.componentName ?: continue
+                    val component = try {
+                        info.componentName
+                    } catch (_: RuntimeException) {
+                        null
+                    } ?: continue
                     val label = try {
                         info.label?.toString()
                     } catch (_: RuntimeException) {

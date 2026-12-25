@@ -81,6 +81,9 @@ internal class LauncherLoad {
 internal class LauncherScreen(
     private val activity: Activity,
     private val onSelection: (ComponentName, UserHandle) -> Unit,
+    private val onOpenUsageAccessSettings: () -> Unit = {},
+    private val onImportUsage: () -> Unit = {},
+    private val onExportCsv: () -> Unit = {},
 ) {
     private data class ProfileInfo(
         val label: String,
@@ -113,6 +116,7 @@ internal class LauncherScreen(
 
     private var contentInstalled = false
     private var statusView: TextView? = null
+    private var collectorStatusView: TextView? = null
     private var limitationsView: TextView? = null
     private var listContainer: LinearLayout? = null
     private val rowButtons = ArrayList<Button>()
@@ -160,7 +164,16 @@ internal class LauncherScreen(
         listContainer?.removeAllViews()
         listContainer = null
         statusView = null
+        collectorStatusView = null
         limitationsView = null
+    }
+
+    // Non-sensitive collector status text (counts/versions/permission/result only).
+    fun updateCollectorStatus(text: String) {
+        mainHandler.post {
+            if (closed) return@post
+            collectorStatusView?.text = text
+        }
     }
 
     private fun workerLoop() {
@@ -429,10 +442,24 @@ internal class LauncherScreen(
             setPadding(0, spacing / 2, 0, 0)
         })
         panel.addView(TextView(activity).apply {
-            text = "Android 11+ may hide apps that REFLECT cannot see without extra access. No extra access is requested."
+            text = "Android 11+: the manifest <queries> entry declares MAIN + LAUNCHER app discovery without QUERY_ALL_PACKAGES. Only optional, user-granted Usage access is declared, for the Build 003 usage importer."
             textSize = 15f
             setPadding(0, spacing / 2, 0, 0)
         })
+
+        // Minimal non-adaptive collector controls. The alphabetical app list stays pure.
+        addRecoveryButton("Usage access settings") { onOpenUsageAccessSettings() }
+        addRecoveryButton("Import usage events") { onImportUsage() }
+        addRecoveryButton("Export CSVs") { onExportCsv() }
+
+        val collectorStatus = TextView(activity).apply {
+            text = COLLECTOR_STATUS_INITIAL
+            textSize = 14f
+            setPadding(0, spacing / 4, 0, spacing / 2)
+            setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)
+        }
+        collectorStatusView = collectorStatus
+        panel.addView(collectorStatus)
 
         val status = TextView(activity).apply {
             text = "Loading apps…"
@@ -483,5 +510,6 @@ internal class LauncherScreen(
 
     private companion object {
         const val LOAD_FAILED = "Could not load apps. Recovery controls are still available."
+        const val COLLECTOR_STATUS_INITIAL = "Collector status: not refreshed."
     }
 }
