@@ -9,8 +9,11 @@ import java.util.concurrent.atomic.AtomicLong
  * HomeSession + SessionEvents + SelectionDispatcher + CatalogueLogic +
  * UsageImportLogic + CollectorSchema + CsvExporter.
  *
- * Scope note: tests single-batch UsageImportLogic clockJump only. Cross-batch
- * inStreamClockJump is owned by Wave 2 Agent 1 in UsageImportChecks.kt.
+ * Scope note: pure-Kotlin checks only (no Android runtime, SQLite, or
+ * CollectorCoordinator persistence wiring — Wave 3B covers
+ * CollectorCoordinatorChecks.kt and updated verifyExportParity read-back after
+ * Agent 2 merges). Includes an unfiltered V05 backward clock-jump check
+ * ([300, 150] around homeEntry=200).
  */
 private fun requireCheck(condition: Boolean, message: () -> String) {
     if (!condition) {
@@ -586,9 +589,18 @@ private fun checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJum
     requireCheck(jumpCtx.contextStatus == UsageImportLogic.CTX_CLOCK_JUMP && jumpCtx.prevAppAgeMs == null) {
         "Single-batch backward clock jump must yield clockJump and null prevAppAgeMs, got $jumpCtx"
     }
-    val log3Persisted = clockJumpBatch.importLog.withPersistenceCounts(insertedCount = 2, deduplicatedCount = 0)
+    // Include actual clockJumpBatch.events in the exported usage_events fixture so
+    // import_log inserted counts always match exported usage_events.csv rows.
+    requireCheck(clockJumpBatch.events.size == 2) {
+        "Expected 2 clockJumpBatch events, got ${clockJumpBatch.events.size}"
+    }
+    val log3Persisted = clockJumpBatch.importLog.withPersistenceCounts(
+        insertedCount = clockJumpBatch.events.size,
+        deduplicatedCount = 0,
+    )
 
-    val eventRows = b1.events.mapIndexed { idx, ev ->
+    val allInsertedEvents = b1.events + clockJumpBatch.events
+    val eventRows = allInsertedEvents.mapIndexed { idx, ev ->
         UsageEventRow(
             localEventId = idx + 1L,
             importBatchId = ev.importBatchId,
@@ -604,11 +616,51 @@ private fun checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJum
         )
     }
 
+    val importLogs = listOf(toImportLogRow(log1Persisted), toImportLogRow(log2Persisted), toImportLogRow(log3Persisted))
+    requireCheck(importLogs.sumOf { it.insertedCount } == eventRows.size) {
+        "import_log insertedCount sum (${importLogs.sumOf { it.insertedCount }}) must equal exported usage_events rows (${eventRows.size})"
+    }
+
     return UsageFixture(
         eventRows = eventRows,
-        importLogs = listOf(toImportLogRow(log1Persisted), toImportLogRow(log2Persisted), toImportLogRow(log3Persisted)),
+        importLogs = importLogs,
         resolvedContext = ctx,
     )
+}
+
+private fun checkUnfilteredV05ClockJumpAroundHomeEntry() {
+    // V05 regression check: pass the UNFILTERED batch [300, 150] around homeEntry=200
+    // directly into resolvePreviousAppContext (never pre-filtering event_wall_ms <= homeEntry).
+    val v05Batch = UsageImportLogic.buildImportBatch(
+        processRunId = "run-v05",
+        batchSeq = 1L,
+        queryStartWallMs = 100L,
+        queryEndWallMs = 400L,
+        attemptWallMs = 410L,
+        attemptElapsedRealtimeMs = 41L,
+        timezoneId = "Asia/Kolkata",
+        utcOffsetMs = 19_800_000,
+        bootCount = 4L,
+        rawEvents = listOf(
+            UsageImportLogic.RawUsageEvent(300L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.after", ".After"),
+            UsageImportLogic.RawUsageEvent(150L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.before", ".Before"),
+        ),
+    )
+    requireCheck(v05Batch.events.map { it.eventWallMs } == listOf(300L, 150L)) {
+        "V05 fixture must pass unfiltered [300, 150] events in stream order, got ${v05Batch.events.map { it.eventWallMs }}"
+    }
+    val v05Ctx = UsageImportLogic.resolvePreviousAppContext(
+        events = v05Batch.events,
+        homeEntryWallMs = 200L,
+        usageAccessGranted = true,
+    )
+    requireCheck(
+        v05Ctx.contextStatus == UsageImportLogic.CTX_CLOCK_JUMP &&
+            v05Ctx.prevAppAgeMs == null &&
+            v05Ctx.prevAppPackage == "com.example.before"
+    ) {
+        "V05: unfiltered [300, 150] around homeEntry=200 must yield clockJump and null prevAppAgeMs, got $v05Ctx"
+    }
 }
 
 private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: PipelineFixture) {
@@ -690,6 +742,18 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
         CollectorSchema.CSV_IMPORT_LOG to fixture.importLogs.size.toLong(),
     )
 
+    // Assert import_log insertedCount matches exported usage_events.csv rows (total + per batch).
+    requireCheck(fixture.importLogs.sumOf { it.insertedCount } == fixture.usageEvents.size) {
+        "import_log insertedCount sum must match exported usage_events row count"
+    }
+    for (log in fixture.importLogs) {
+        val batchRowCount = fixture.usageEvents.count { it.importBatchId == log.importBatchId }
+        requireCheck(batchRowCount == log.insertedCount) {
+            "Per-batch parity failed for ${log.importBatchId}: exported=$batchRowCount insertedCount=${log.insertedCount}"
+        }
+    }
+
+    // Wave 3B updates verifyExportParity read-back verification after Agent 2 merges.
     val summary = CsvExporter.verifyExportParity(files, expectedCounts)
     requireCheck(summary.parityVerified && summary.schemaVersion == 1 && summary.exportFormatVersion == "1") {
         "Expected verified ExportSummary v1"
@@ -725,8 +789,11 @@ fun runCollectorIntegrationChecks(): Int {
     val launches = checkFailedLaunchAndOrphanTapPreserved()
     val catalogue = checkCatalogueLifecyclePartialGapAndZeroFutureLeakage()
     val usage = checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJump()
+    checkUnfilteredV05ClockJumpAroundHomeEntry()
 
-    // Enrich session 1 with resolved previous-app context from UsageImportLogic.
+    // Pure-Kotlin resolver enrichment ONLY (synthetic fixture shaping for CSV export).
+    // This does NOT claim to test CollectorCoordinator persistence wiring; Wave 3B covers
+    // CollectorCoordinator reconciliation/persistence in CollectorCoordinatorChecks.kt.
     val enrichedSessions = baseSessions.map { s ->
         if (s.sessionId == "run-A:1") {
             s.copy(
@@ -756,7 +823,7 @@ fun runCollectorIntegrationChecks(): Int {
     }
 
     checkFullFiveFileCsvExportParityAndTamperDetection(fixture)
-    return 5
+    return 6
 }
 
 fun main() {
