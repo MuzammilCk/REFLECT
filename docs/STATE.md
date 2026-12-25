@@ -2,20 +2,20 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 001 — Home Probe**.
-- Status: Build 001 open. Owner reports the initial physical C12 smoke test passed. Supervised validation is in progress.
-- Current gate: T01–T14, local diagnostic evidence review, stock Home restoration, probe shutdown, independent verification of device evidence and owner acceptance remain pending. Build 002 is unauthorized.
+- Owner-authorized stage: **Build 002 — Bare Launcher**.
+- Status: AUTHORIZED, IMPLEMENTATION NOT STARTED. The owner formally accepted and closed Build 001 on 2026-12-25.
+- Next permitted action: Orchestration planning in a fresh Codex session when the owner provides the kickoff. No Build 002 plan, scaffolding, worker assignments, branches or worktrees have been created.
+- Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
-- Next permitted action: Confirm external ADB recovery before further testing, then continue the [owner procedure](build001/agent3/TASK.md). Restore stock Home and verify probe shutdown after each supervised session. Do not infer sessions or begin later builds.
 
-### Coordination (Codex maintains)
+### Build 001 — archived coordination
 
 - Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. APK built on b1f3682. Final reviewed candidate `741a3ba87a1d95e37a0c15c0398f7128c8af4a62` includes revised shutdown instructions.
 - All three handoffs integrated and independently verified for local readiness from that baseline in the order below
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
-- Build and local checks passed with seven lint warnings. Independent implementation review found no unresolved issues. C12 smoke test passed per owner. External ADB recovery, RAM and navigation mode still need confirmation. Keep all traces local outside Git.
+- Build and local checks passed with seven lint warnings. Independent implementation review found no unresolved issues. See the closure entry below for device results and limits of the evidence.
 
 ## 2026-12-25 — initial handoff
 
@@ -69,6 +69,23 @@
 - Owner confirmed Realme C12 (RMX2189), Android 11 / API 30, stock Home `com.oppo.launcher/.Launcher`.
 - APK installation and default Home selection succeeded. The probe rendered, both Settings controls worked, and Home and Back behaved as expected during the smoke test.
 - Owner started Logcat recording outside the repository. Diagnostic fields and lifecycle sequences have not yet been reviewed. No individual T01–T14 result recorded. Build 001 remains open and experimental collection has not started.
+
+## 2026-12-25 — Build 001 accepted and closed by owner
+
+- The owner reported the smoke test and all T01–T14 scenarios passed on the Realme C12 (RMX2189, Android 11, API 30) and confirmed completion of the closing checklist. Stock Home was restored and verified as `com.oppo.launcher/.Launcher`. The owner confirmed no remaining probe PID.
+- The final implementation matches independently reviewed candidate `741a3ba`. The local APK still matches the SHA-256 recorded above. The offline build, lint, signature, manifest and synthetic checks are recorded above. Gradle had no unit-test sources.
+- Local diagnostic review found 231 probe events and two Logcat headers (233 lines at review, 227 initially reported). All events had the required fields. All nine callbacks and all three broadcasts appeared. Raw captures remain local outside Git. Review of tracked files, the index and reachable Git history found no personal logs or datasets.
+- A fresh verifier reviewed the non-sensitive evidence summary and recommended further corroboration before closure. The reviewed segment had one PID and no elapsed-time reset. It cannot independently establish T13 restart or T14 post-reboot behavior. Scenario annotations by navigation mode, RAM and the exact pre-switch ADB recovery route were unavailable to this review. These limits remain part of the record.
+
+### C12 observations for Build 002
+
+- The owner observed multiple callbacks for a single return Home. Eight sequences in the capture ran from start through new intent, resume, top-resumed and focus gain in under one second each.
+- Focus was lost and regained three times without an intervening pause or stop. Lifecycle changes and sampled focus can be out of step. Focus loss occurred both before and after pause.
+- Two destroy/create pairs changed Activity instance ID within the same process. Recreation alone does not establish a process restart.
+- One `SCREEN_OFF` arrived with `interactive=true`, `keyguardLocked=false` and `deviceLocked=false`. A `SCREEN_ON` arrived while both lock flags were still true.
+- `USER_PRESENT` alone does not establish a new Home session. Use these observations when evaluating session detection against the frozen definitions. No session boundaries were inferred from the probe.
+
+The owner authorized Build 002 — Bare Launcher for the next session. No implementation or planning began during closure. Experiment 001 remains frozen and collection remains off.
 
 ## Append future entries
 
