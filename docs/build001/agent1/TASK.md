@@ -14,4 +14,4 @@ Emit every §2 field on every line under ReflectHome at INFO, including event=..
 
 ## Progress
 
-Assigned. Checks and handoff pending.
+In progress from dc3aa26895ae600ca3321db055c7795b2280b12c. Checks and handoff pending.
