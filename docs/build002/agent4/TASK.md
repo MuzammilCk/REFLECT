@@ -409,4 +409,30 @@ REFLECT Build 002 — Supervised C12 Report (non-sensitive summary)
 
 ## Progress
 
-Assigned. No worker results recorded.
+Status: **ready for integration** (wave 1 test design and owner procedure only — **not** candidate verification).
+
+- Branch: `reflect/build002/agent4`
+- Starting/baseline SHA: `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` (verified clean before edits)
+- Procedure commit SHA: `107719a7b507078feac00ce52909dab25aa97b7f`
+- Modified path: `docs/build002/agent4/TASK.md` only (no sibling contracts, shared controls, source, tests, build scripts, or manifest modified; no new files created)
+
+### Changes delivered
+- Requirements-to-test coverage matrix mapping `spec.md` §3 Build 002 (`S3-01..05`), §4 (`S4-01..09`), relevant §8 items, and Build 001 carryover (`B01-01..03`), tagging frozen vs provisional vs unresolved-C12 vs deferred.
+- Cross-contract compatibility matrix and 12 findings (`CF-01`..`CF-12`) across Agent 1 (`ProbeLog.currentSessionId`, `homeEntry`/`homeExit`), Agent 2 (`LauncherScreen`, `onSelection`, `show`/`refresh`/`close`), Agent 3 (`AppLaunch.select`, `appTap`/`launchResult`), and blocked wave 2 (`HomeActivity`, `ProbeScreen` retirement, `AndroidManifest.xml`, `app/build.gradle.kts`).
+- 34 synthetic paper/reference scenarios: lifecycle & all 5 `STATE.md` C12 observations (`SYN-01..16`), selection/launch & failures (`SYN-S01..S07`), negative cases (`SYN-N01..N06`), and alphabetical ordering (`SYN-A01..A05`), plus explicit list of undecidable cases.
+- Supervised Realme C12 procedure (`C12-01..20`, all `PENDING`), including device/stock-Home check, reviewed APK inspection & `adb install -r` update while stock Home is active, pre-switch ADB recovery proof (`HOME_SETTINGS` + `SETTINGS` fallback), privacy-safe filtered Logcat capture outside Git (`umask 077`, `mktemp -d`), stop conditions, safe `am kill` procedure, stock Home restoration + post-verification shutdown check, and non-sensitive reporting template.
+
+### Checks executed and actual results
+- Pre-edit verification (`pwd`, `git rev-parse --abbrev-ref HEAD`, `git rev-parse HEAD`, `git status --short`): confirmed `/home/muzammilck/Projects/reflect-worktrees/build002-agent4`, `reflect/build002/agent4`, `b82b9021b19cef07cfba856c8c5e9cad0620a5bf`, clean tree.
+- Read-only inspection in order: `docs/STATE.md`, `AGENTS.md`, `docs/spec.md`, `docs/context.md`, `docs/build002/agent4/TASK.md`, sibling contracts (`docs/build002/agent{1,2,3}/TASK.md`), existing probe (`HomeActivity.kt`, `ProbeLog.kt`, `ProbeScreen.kt`, `AndroidManifest.xml`, `app/build.gradle.kts`), and Build 001 task records (`docs/build001/agent{1,2,3}/TASK.md`).
+- Inline Python validation script (no device commands executed): extracted all 12 fenced shell blocks and checked each with `bash -n` (all 12 exited 0); confirmed zero `force-stop` commands in shell blocks; confirmed safety step ordering (Steps 1–8); enumerated `CF-01..12` (12), `SYN-*` (34), and `C12-01..20` (20); confirmed all 20 C12 rows are `PENDING`; confirmed `umask 077`, `mktemp -d`, and filtered `ReflectHome:I` capture path outside Git.
+- Pre-commit checks for `107719a`: `git diff --cached --name-only` showed only `docs/build002/agent4/TASK.md`; `git diff --cached --check` passed (exit 0); diff boundaries inspected.
+
+### Unrun checks, limitations, and blockers
+- **Unrun / pending:** All physical-device C12 checks (`C12-01..20`), APK verification/installation, Gradle build/unit-test/lint (not required or permitted in this docs-only task), wave 1/wave 2 integration checks, and fresh independent candidate verification.
+- **No worker blockers** preventing integration of this procedure.
+- **Key items flagged for Codex at Gate B (before wave 2 / C12 testing):**
+  - High device risk: `CF-05` (no `<queries>` in manifest; default-Home visibility on Realme UI/Android 11 unverified).
+  - Medium: `CF-01` (`onDestroy` lacks `isChangingConfigurations`/`isFinishing`), `CF-02` & `CF-03` (unpinned diagnostic key names, `selectionId` type, failure categories, optional snapshot fields), `CF-04` (`LauncherScreen` lacks pause/stop hook for in-flight refresh cancellation), `CF-09` (`currentSessionId` during focus flicker), `CF-11` (`ProbeScreen` recovery parity checklist before removal).
+  - Low/evidence limits: `CF-06` (sort locale/fallback/profile tie-break), `CF-07` (shared clock APIs), `CF-08` (no Logcat event for refresh failure), `CF-10` (exact Build 002 label/version pending), `CF-12` (Build 001 T13/T14/metadata gaps; `requested` ≠ rendered).
+- **Handoff note:** Do not merge/push/delete worktree or advance the stage from this worker. Note that this task's initial status line inside `## Test procedure and matrix` explicitly marks the artifact as test design only — not candidate verification. Experiment 001 collection remains NOT STARTED.
