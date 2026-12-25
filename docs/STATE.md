@@ -3,8 +3,8 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: **AWAITING_OWNER_C12_AUTHORIZATION**. Independent review of `cb815a7cb05b82dea74ae70946061c912913f5be` recommends supervised diagnostics conditionally. Build 002 remains open.
-- Next permitted action: Owner reviews the findings and decides whether to authorize supervised C12 steps 1–8 on this exact APK. No device execution authorized by the report.
+- Status: **SUPERVISED_C12_VALIDATION**. Owner authorized §5 testing only on the independently reviewed APK from `cb815a7cb05b82dea74ae70946061c912913f5be`. Build 002 remains open.
+- Next permitted action: Confirm stable stock Home after the Step 7 stop and complete supervision prerequisites before resuming. No planned Home switch before private local capture.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
 
@@ -21,7 +21,7 @@
 | 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
 
 - Integrated in order 1 → 2 → 3 → 4. The owner's follow-up supersedes the planned second external dispatch.
-- Independent report received. Eight low findings remain open. All 20 C12 checks and owner acceptance pending. Use `docs/build002/agent4/TASK.md` §5 for testing and recovery, §6 for a non-sensitive summary. Keep traces private and local.
+- Independent report received. F1–F8 open. Step 6 scenarios C12-01–20 and owner acceptance pending. Follow `docs/build002/agent4/TASK.md` §5 for testing and recovery, §6 for a non-sensitive summary. Keep traces private and local.
 
 ### Build 001 — archived coordination
 
@@ -147,6 +147,14 @@ Inspect the actual diff and evidence. Check departures and same-process recreati
 - Owner supplied the read-only report on `cb815a7`. It confirms the APK, scope, privacy, recovery order, three standalone JVM suites and shell syntax. No blocking findings. Codex rechecked `sha256sum` against the recorded APK hash, `git diff --check b82b902 cb815a7`, the state-only delta at `8822600` and all seven sibling worktrees with `git worktree list` and `git status --short --branch`. All present and clean. No rebuild, device access or collection.
 - Preserve the reviewed APK for supervised diagnostics only, pending owner authorization. F1 means a staleInstance gap can carry an unrelated session ID. Exclude that field from association. F2–F5 cover destroy without stop, lagging or unavailable focus, missed wake signals and unlogged configuration flags. Record ambiguity and unknown IDs, never infer continuity from them. A configuration flag cannot be established directly from this APK's logs.
 - F6–F8 cover slow list loads and full rebind cost, gaps in automated coverage and checklist clarity. Check obsolete row taps during refresh, launch result vs actual opening, and lock vs stopped exits. In C12-18 an empty second pidof with status 1 can be expected after a kill. Require a confirmed PID change and working ADB. Follow Step 8 separately for shutdown. Reassess findings with owner evidence. Any changed candidate requires independent re-review.
+
+## 2026-12-25 — Supervised Build 002 validation started
+
+- Owner authorized supervised physical validation only. Physical power button is non-functional. Confirm a reliable alternate wake method before any lock test. Use the Realme software screen-lock shortcut if available and annotate any intervening UI. Avoid power cycling. No implementation changes, acceptance, stage advancement or collection.
+- Step 1. `adb devices` found exactly one authorized USB device. `getprop` returned RMX2189, Android 11, API 30, Realme UI V2.0. Home resolver reported `com.oppo.launcher/.Launcher` with isDefault=true. Auto-rotate off, font scale 1.0, physical density 320, navigation setting 0. Owner confirmation of navigation and About phone RAM pending.
+- Step 2. `sha256sum --check` matched the recorded candidate hash immediately before install. Signature v2 and manifest, permissions and badging matched. `adb install -r` succeeded, installed versionCode 2 / versionName 002 confirmed. Stock resolver unchanged after update.
+- Step 3. `adb shell am start -a android.settings.HOME_SETTINGS` opened the picker. Owner reported both entries, stock selected and visual return to stock. The subsequent resolver instead repeatedly reported `com.reflect.launcher/.HomeActivity`. Cause unknown. Stopped before planned switch and capture under Step 7. No scenario result inferred.
+- Step 8. Reopened HOME_SETTINGS. Owner explicitly chose System Launcher, pressed Home and confirmed the normal launcher. Initial rechecks still returned REFLECT, then repeated resolver checks returned the original stock component. General Settings was also opened. After visual and resolver confirmation, the remote pidof check returned no PID, REMOTE_PIDOF_STATUS=1 and the ADB completion marker. Stock resolver confirmed again. No force-stop needed.
 
 ## Append future entries
 
