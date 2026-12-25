@@ -247,6 +247,12 @@ Verify: (1) exact source/manifest diff against `cb815a7` (no Kotlin/Gradle/test/
 - **Documented limitations carried forward (no unexecuted check marked PASS):** `C12-01`–`C12-07` owner-reported with noted limits (`C12-04` partial/synthetic-only, `C12-06` large text unconfirmed, `C12-13` partial/inconclusive); `C12-08`–`C12-19` unexecuted and carried into Build 004; `C12-20` skipped for safety (broken physical power button). `F1`–`F8` and `L2`–`L4` carried forward: `F1`, `F2`, `F4`, `F5` and durable cross-process IDs assigned to Build 003 Wave 1 before persistent storage depends on them; remaining findings and physical checks tracked for Build 003/004 (`L2` addressed in Build 003 Wave 2 UI wiring; `L3`/`L4` superseded by Build 003 manifest/lint runs). Original capture `~/reflect-build002.4Z8lOQRM/` remains non-candidate-pure; both raw captures remain local outside Git.
 - **Audit note:** Owner noted Codex will perform an additional comprehensive audit after Build 004; this does not waive independent verification at individual build gates. Experiment 001 collection remains **NOT STARTED**.
 
+## 2026-12-25 — Build 003 Wave 1 kickoff and worktrees created
+
+- Common Wave 1 baseline on `main`: `547fd68a708bc507f0e15a0419713e1d09c53b51` (direct child of Build 002 closure `649d5791b622df12c2b24921abf6d02799beceaa`).
+- Created four local branches and clean sibling worktrees at `547fd68`: `reflect/build003/agent{1..4}` in `/home/muzammilck/Projects/reflect-worktrees/build003-agent{1..4}`. Verified branch, `HEAD`, clean status, and byte-identical `TASK.md`, `docs/STATE.md`, and `AGENTS.md` via `cmp` in all four worktrees.
+- Zero production, test, manifest, or build edits performed by orchestrator. Wave 2 remains blocked until Wave 1 integrates. No workers launched; stopped at **`AWAITING_WORKER_HANDOFFS`**. Collection clock: **NOT STARTED**.
+
 ## Append future entries
 
 Date / stage; changes and files; commands and actual results (or not run); device evidence location; blockers or proposed amendments; next permitted action and gate status. Keep entries brief, factual and chronological. Do not copy sensitive logs into this file.
