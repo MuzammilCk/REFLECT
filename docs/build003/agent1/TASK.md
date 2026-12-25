@@ -301,4 +301,54 @@ Do **not** run `:app:assembleDebug` (preserve candidate APK on disk until Wave 3
 
 ### Wave 3A Progress
 
-Status: assigned (Wave 3A — awaiting owner dispatch).
+Status: **ready for integration** (Wave 3A).
+
+#### Baseline and implementation commit
+
+- Baseline HEAD verified before editing: `09611ca2e0e502177a3811692a471912b1a54b99` on branch `reflect/build003/agent1-w3` (clean status).
+- Implementation + checks commit: `72e889b2df776a829df964d781c9e9c46db6b3f5` (6 files: `Selection.kt`, `AppLaunch.kt`, `ProbeLog.kt`, `HomeActivity.kt`, `SelectionChecks.kt`, `HomeSessionChecks.kt`).
+
+#### Changes
+
+- `Selection.kt`: **V06** — removed `component=` and `userSerial=` from `SelectionRecord.formatLogLine()` for `event=appTap`, emitting only non-identifying `hasTarget=<true|false>` while keeping sanitized `componentRef` and normalized `userSerial` strictly in memory for local SQLite `launch_events` persistence; updated `sanitizeLogToken` to return `SelectionRecord.UNKNOWN` for blank strings so whitespace-only targets normalize consistently (`hasTarget=false`); `result=requested` wording unchanged.
+- `ProbeLog.kt`: **V09** — removed synchronous `Settings.Global.getInt(..., BOOT_COUNT)` (and unused `android.provider.Settings` import); added optional `bootCountProvider: () -> Int? = { null }` wrapped in safe `try/catch(Exception)` preserving existing `ProbeLog(activity)` and `ProbeLog(activity, onBoundaryEvent)` constructor compatibility.
+- `AppLaunch.kt`: **V09** — removed synchronous `Settings.Global.getInt` and `UserManager.getSerialNumberForUser` (and unused `UserManager`/`Settings` imports and unused `activity` local in `buildLaunchEventRow`); added optional `bootCountProvider: () -> Int? = { null }` and `userSerialProvider: (UserHandle) -> Long? = { null }` preserving existing constructor defaults and `select(component, user, sessionId, sessionKey)` signature; unknown/negative serial remains `null` (`@u_unknown`).
+- `HomeActivity.kt`: called `probe.unregister()` before `probe.onBoundaryEvent = null` in `onDestroy()` so any `receiverUnregistrationFailed` gap reaches the listener; added `putExtra(Intent.EXTRA_LOCAL_ONLY, true)` on `ACTION_OPEN_DOCUMENT_TREE` as a local-storage hint (providers may still ignore hints).
+- `SelectionChecks.kt`: updated `orderPairAndTargetPreserved`, `userSerialFormatting`, and `logTokenSanitizationAndMissingResultFallback` for the non-identifying `appTap` Logcat line while checking retained in-memory `componentRef`/`userSerial`; added `v06NoIdentifiersInAppTapLogLine` asserting zero `component=`, `userSerial=`, package, class, or serial substrings in both `appTap` and `launchResult` lines plus blank/empty/negative normalization; kept all other checks intact (11 checks total).
+- `HomeSessionChecks.kt`: added explicit check for default `Observation.bootCount == null` and `receiverUnregistrationFailed` emitting `SessionBoundaryEvent.Gap` (both active-visit attached and idle null-session) with `bootCount == null`, preserving `receiverUnregistrationFailed` in `Exit.gapFlags`.
+
+#### Commands and actual results
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+# First run: BUILD SUCCESSFUL in 1m 54s (27 executed); HomeSessionChecks: PASS;
+#   SelectionChecks failed [v06NoIdentifiersInAppTapLogLine] because sanitizeLogToken("   ") produced "___".
+#   Fixed sanitizeLogToken to treat blank strings as UNKNOWN.
+# Final run: BUILD SUCCESSFUL in 2m 41s (9 executed, 18 up-to-date; pre-existing platform-tools cache warning)
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt SelectionChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+# HomeSessionChecks: PASS (exit 0)
+# SelectionChecks: PASS (11 checks, exit 0)
+```
+
+- Lint (`app/build/reports/lint-results-debug.txt`): `0 errors, 12 warnings` (3 pre-existing manifest warnings + 9 pre-existing `SetTextI18n` warnings in `LauncherScreen.kt`; 0 warnings in touched files).
+- Static checks: `git grep` confirmed zero remaining `Settings.Global.getInt`/`getSerialNumberForUser`/`UserManager` in `ProbeLog.kt` and `AppLaunch.kt`, and zero `component=`/`userSerial=` in `Selection.kt`.
+- `:app:assembleDebug` was **not** run (candidate APK preserved on disk per instructions).
+- Stage/commit checks on `72e889b2df776a829df964d781c9e9c46db6b3f5`: `git diff --cached --name-only` showed only the 6 assigned code/test files; `git diff --cached --check` clean; privacy scan clean (synthetic `com.example.*` / `com.private.sample` fixtures only).
+
+#### Unrun checks
+
+- No `:app:assembleDebug` rebuild (deferred to Wave 3B integration).
+- No Android runtime/Robolectric tests for `ProbeLog`, `AppLaunch`, or `HomeActivity` wiring; `ProbeLog`/`AppLaunch` provider injection and `HomeActivity` teardown ordering/`EXTRA_LOCAL_ONLY` are compile-checked and inspected only.
+- No device/ADB/Logcat testing; Wave 3B must pass background-cached `bootCountProvider` and `userSerialProvider` into `ProbeLog` and `AppLaunch`.
+- `:app:testDebugUnitTest` executes 0 JUnit tests (no JUnit runner in offline cache).
+
+#### Blockers and handoff notes
+
+- No blockers. Wave 1 and Wave 2 sections above preserved verbatim. All changes stayed within the 7 writable paths; `CollectorCoordinator.kt`, `LauncherScreen.kt`, manifest, Gradle, and other tests untouched.
+- Handoff: worktree left intact; no merge, push, or collection. Final `git status --short --branch` after this progress commit reported in the handoff response.
