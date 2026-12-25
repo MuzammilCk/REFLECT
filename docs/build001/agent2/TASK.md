@@ -13,4 +13,10 @@ Implement internal fun Activity.showProbeScreen() in com.reflect.launcher, calle
 
 ## Progress
 
-Assigned. Checks and handoff pending.
+In progress. Verified base `dc3aa26895ae600ca3321db055c7795b2280b12c` and clean branch `reflect/build001/agent2` before edits.
+
+Ready for integration. Implementation `b5b4a7fddeb8b20da8b9534ed4cb80ff7bcb48c8`. Codex should call `showProbeScreen()` once in HomeActivity.onCreate and handle Back separately.
+
+- `git diff --cached --check` passed. Manually reviewed `git diff --cached` for source and task changes.
+- Source inspection found the Home button tries Home settings first, falls back to system Settings on missing or blocked actions, and stops at first successful launch request. The Settings button tries system Settings directly. Failure displays a toast and the screen includes ADB recovery guidance. A scrollable panel uses system bar and cutout insets, wrapping controls and scalable text.
+- No worker blockers. No Gradle or device checks run in this slice. Integrated compilation, actual C12 Settings resolution, Home selection/restoration, Back behavior, landscape and large-font usability remain unverified.
