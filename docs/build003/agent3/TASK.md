@@ -122,3 +122,49 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
 - An event with `eventWallMs > homeEntryWallMs` that precedes (by `(batchOrder, originalOrderIndex)`) an event with `eventWallMs <= homeEntryWallMs` flags `clockJump` (`prevAppAgeMs = null`); strictly later-ordered future events are ignored without triggering `clockJump` to prevent future leakage.
 - `timezoneId` / `utcOffsetMs` represent import-time observation only (`UsageEvents` stores UTC epoch ms), and `userSerial` is always `null` (`UsageEvents` does not carry `UserHandle` / profile serial).
 - Blockers: none for Wave 1 integration. Pending Wave 2 wiring and Build 003/004 C12 device validation before collection.
+
+---
+
+## Wave 3A Assignment · Correction Wave (`V02` future leakage, `V03` skipped-entry false `REMOVED`, `V07` scan timestamp)
+
+- Status at dispatch: **assigned (Wave 3A)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent3` on branch `reflect/build003/agent3-w3`.
+- Prerequisite: Build 003 candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (`0e49dfc` state record; Codex verdict `BLOCKED`). Exact Wave 3A base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/main/java/com/reflect/launcher/CatalogueLogic.kt`
+  - `app/src/main/java/com/reflect/launcher/CatalogueTracker.kt`
+  - `app/src/test/java/com/reflect/launcher/CatalogueChecks.kt`
+  - `docs/build003/agent3/TASK.md` (Wave 3A Progress section only; preserve Wave 1 progress)
+
+### Required fixes
+
+1. **`V02` (High — future catalogue leakage on out-of-order wall times):** In `CatalogueLogic.kt:293, 392-411`, `reconstructAtWallMsWithStatus(history, atWallMs)` currently finds `latestSeqAtOrBefore` and replays **all** earlier sequences, leaking batch `(2, 300, B)` when querying `atWallMs = 200` on `(1, 100, A), (2, 300, B), (3, 150, C)`.
+   - Fix: group `history` by `catalogueSeq` and keep **only** batches whose `maxOf { it.effectiveWallMs } <= atWallMs`. Replay **only** those eligible batches in ascending `catalogueSeq` order (do NOT call `reconstructAtSeqWithStatus(history, latestSeqAtOrBefore)`!).
+   - With `(1, 100, A), (2, 300, B), (3, 150, C)` at `atWallMs = 200`: batch 2 is excluded, returning `candidates = [A, C]` (zero future leakage!). If any batch with `catalogueSeq < targetSeq` had `effectiveWallMs > atWallMs`, set `status = STATUS_OK_WITH_GAPS` and append fixed gap note `"outOfOrderFutureBatchExcluded"` (without revealing the excluded app's name/package/label!).
+   - Also keep `reconstructAtSeqWithStatus` unchanged for exact sequence lookups.
+2. **`V03` (High — skipped unreadable `componentName` causing false `REMOVED`):**
+   - Add `val skippedEntryCount: Int = 0` to `ProfileScanOutcome` (default `0` for compatibility).
+   - In `CatalogueLogic.diffCatalogue`: when `profile.skippedEntryCount > 0`, treat that profile as **incomplete** (add to `failedSerials` / remove from `succeededSerials` — **never** emit `REMOVED` for missing apps from that profile!) and emit a `GAP` row (`app_id = "__gap__"`, `is_launchable = null`, `gap_note = "entriesUnreadable:${profile.skippedEntryCount}:${serialOrUnknown}"`), setting `hasGap = true`. Keep reading valid entries from other cleanly read profiles accurately (and optionally retain readable entries? Wait: for the partial profile itself, valid `ADDED`/`UPDATED` entries observed can still be emitted safely as long as **no** `REMOVED` is emitted for that profile — keep it conservative and explicit!).
+   - In `CatalogueTracker.kt:290-318`: count `skippedEntries++` whenever `info.componentName` is `null` or throws `RuntimeException`, and pass `skippedEntryCount = skippedEntries` into `ProfileScanOutcome`.
+3. **`V07` (Medium — scan timestamps preceded enumeration):** In `CatalogueTracker.kt:220-226, 272-330`, capture `effectiveWallMs`, `effectiveElapsedRealtimeMs`, `timezoneId`, `utcOffsetMs` (and `bootCount` via optional `bootCountProvider: (() -> Int?)? = null`, defaulting to existing safe read only if null — Wave 3B supplies cached background value!) **after** profile/activity enumeration completes so the snapshot timestamp reflects the completed observation rather than predating slow enumeration. Keep `storageSerializer` and zero Logcat inventory logging intact.
+4. **Regression checks (`CatalogueChecks.kt`):**
+   - Exact **`V02`** repro: `(1, 100, A), (2, 300, B), (3, 150, C)` at `atWallMs = 200` → returns `[A, C]` (NO `B`), `status == okWithGaps`, gap note `outOfOrderFutureBatchExcluded`, zero leak of `B`'s identity. Also verify normal monotonic sequences still return `status == ok`.
+   - Exact **`V03`** repro: existing `A` + empty profile with `readSucceeded = true, skippedEntryCount = 1` → `hasGap == true`, `GAP` row `entriesUnreadable:1:0`, zero `REMOVED(A)` rows! Also verify `ADDED` from a second cleanly-read profile still emits while the partial profile emits zero `REMOVED`s.
+   - Verify `V03` interaction with `forceSnapshot = true` (must NOT delete `A` from the profile that had `skippedEntryCount > 0`!).
+   - Keep all existing checks passing.
+
+### Checks & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CatalogueChecksKt
+```
+
+Do **not** run `:app:assembleDebug` (preserve candidate APK until Wave 3B). Zero new dependencies, zero device/ADB access, zero Logcat inventory dumps, no merge/push. Commit implementation + checks first, then Wave 3A Progress separately; mark at most **ready for integration**.
+
+### Wave 3A Progress
+
+Status: assigned (Wave 3A — awaiting owner dispatch).

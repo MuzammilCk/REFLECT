@@ -2,10 +2,10 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector**.
-- Status: **AWAITING_VERIFIER**. Integrated Build 003 candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c`, APK SHA-256 `2ee6e54b9a6612d567dba037eabb81db867700afa1f43c7d6b865cc3a0f15788`. Local checks and all 7 standalone JVM suites passed. No independent report yet.
-- Next permitted action: Owner dispatches a fresh read-only independent verifier using the assignment below (or explicitly authorizes a built-in read-only subagent). Orchestrator resumes on a real verifier report. No C12 install/testing before independent verification and owner authorization. No Build 004 or collection authorized.
-- Current gate: Fresh independent review of Build 003 candidate `ed6d0be` → owner supervised C12 `B03-01`–`B03-12` validation & gate acceptance.
+- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3A).
+- Status: **AWAITING_WORKER_HANDOFFS**. Codex independent review returned **BLOCKED** on candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (6 High, 4 Medium: `V01`–`V10`). Owner authorized focused Correction Wave 3.
+- Next permitted action: Owner dispatches Wave 3A workers 1–4 (`agent1-w3`..`agent4-w3`) in their isolated worktrees below. Orchestrator integrates Wave 3A, dispatches Wave 3B (`agent1-w3b`), rebuilds a new candidate APK, and submits to Codex for independent reverification. No Build 004, device testing, or collection authorized.
+- Current gate: Resolve `V01`–`V10` + additional evidence limits → new candidate APK → Codex independent reverification → supervised C12 `B03-01`–`B03-12` validation & owner acceptance.
 - Collection clock: NOT STARTED.
 
 ### Build 003 — coordination
@@ -275,11 +275,34 @@ Verify: (1) exact source/manifest diff against `cb815a7` (no Kotlin/Gradle/test/
   - Static check: zero actual `WorkManager`, `JobScheduler`, `AlarmManager`, network, or `QUERY_ALL_PACKAGES` usage (grep matched doc/UI disclaimer text only). `Log.i` appears only in `ProbeLog.kt` and `AppLaunch.kt`.
 - **Limits / unrun checks:** Zero Android runtime, Robolectric, emulator, or C12 execution yet (`SQLiteOpenHelper`, `UsageStatsManager`, `LauncherApps.Callback`, SAF export, `HomeActivity` UI wiring). Build 003 `B03-01`–`B03-12` remain `PENDING`. Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20`, `F3`/`F6`/`F7`/`F8`, provisional `F2`, and unverified OEM Recents/SystemUI/permission-dialog component IDs remain carried to Build 004. Note transient in-flight lambda references in `HomeActivity.kt:49-51, 100-102, 126-128` release on completion (no permanent retention).
 
-### Fresh external verifier assignment — Build 003 candidate (PENDING)
+### Fresh external verifier assignment — Build 003 candidate (completed — BLOCKED)
 
 Use a fresh read-only reviewer who did not author Wave 1 or Wave 2 code. Work read-only in `/home/muzammilck/Projects/reflect`. Review candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` against closed Build 002 `649d5791b622df12c2b24921abf6d02799beceaa` and APK SHA-256 `2ee6e54b9a6612d567dba037eabb81db867700afa1f43c7d6b865cc3a0f15788`. Read `docs/STATE.md`, `AGENTS.md`, `docs/spec.md` (§§1, 3, 4, 5, 7, 8), `docs/context.md`, and `docs/build003/agent{1..4}/TASK.md`.
 
 Inspect actual code, diffs, APK, lint report, and standalone checks: (1) scope, zero new dependencies, zero unapproved permissions/services/receivers/network/polling (`PACKAGE_USAGE_STATS` + targeted `MAIN`+`LAUNCHER` `<queries>` only); (2) `F1`/`F2`/`F4`/`F5` fixes and durable `processRunId` IDs; (3) SQLite Schema v1, `event_elapsed_realtime_ms == null`, `INSERT OR IGNORE` dedup, RFC-4180 CSV + SHA-256/row-count parity; (4) per-batch `inStreamClockJump` fix, overlapping dedupKey, verified-only exclusions (no guessed OEM IDs), lock/unlock persistence; (5) catalogue `GAP` safety (no false `REMOVED`), zero-future-leakage reconstruction, serialized `catalogue_seq`; (6) `CollectorCoordinator` / `HomeActivity` / `LauncherScreen` / `AppLaunch` wiring (zero UI-thread I/O, no permanent Activity leak, pure alphabetical list, recovery intact, zero inventory logs, SAF export safety); (7) `B03-01`–`B03-12` + Steps 1–8 owner procedure (`bash -n`, broken-power-button safety, privacy, carryover honesty); (8) APK hash, v2 signature, permissions, badging, `xmltree`, fresh lint (`0 errors, 13 warnings`), and all 7 standalone JVM suites. No edits, commits, APK overwrites, device commands, network, or raw capture access. Return severity, file/line, evidence, unrun checks, and recommendation on supervised C12 Build 003 readiness. Do not approve gates, advance builds, or start collection.
+
+## 2026-12-26 — Codex independent review of Build 003 (`ed6d0be`): BLOCKED; Wave 3 authorized
+
+- **Verdict:** **BLOCKED** — 6 High (`V01`–`V06`), 4 Medium (`V07`–`V10`), plus 4 additional evidence limitations. All verified independently in source against candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (state record `0e49dfc`, APK SHA-256 `2ee6e54b9a6612d567dba037eabb81db867700afa1f43c7d6b865cc3a0f15788`). Candidate APK and all 13 prior sibling worktrees preserved intact.
+- **Confirmed findings:**
+  - `V01` (High, `CollectorCoordinator.kt:115-148, 275-343`): previous-app context resolved only at entry using prior imports; subsequent manual imports never reconcile earlier sessions.
+  - `V02` (High, `CatalogueLogic.kt:293, 392-411`): `reconstructAtWallMsWithStatus` picks `latestSeqAtOrBefore` then replays all earlier seqs, leaking out-of-order future batch `(2, 300, B)` at `atWallMs = 200`.
+  - `V03` (High, `CatalogueTracker.kt:290-316`, `CatalogueLogic.kt:256-262`): skipped unreadable `componentName` leaves profile `readSucceeded = true`, causing false `REMOVED`.
+  - `V04` (High, `UsageImporter.kt:186-218`, `CollectorCoordinator.kt:278-294, 346-355`): `partial` import advances retry watermark to full requested end time without retry.
+  - `V05` (High, `CollectorStore.kt:306-318`, `CollectorCoordinator.kt:158-180`, `UsageImportLogic.kt:468-492`): SQL `WHERE event_wall_ms <= ?` strips future events before `inStreamClockJump` detection, hiding `[300, 150]` around `homeEntry = 200`.
+  - `V06` (High, `AppLaunch.kt:38-41, 53-55`, `Selection.kt:33-41`, `docs/build003/agent4/TASK.md:267, 303`): `appTap` Logcat line logs full `component=` and `userSerial=`, directly conflicting with the owner's stop condition prohibiting package names in Logcat.
+  - `V07` (Medium, `CollectorCoordinator.kt:115-128`, `CatalogueTracker.kt:220-226, 272-329`): session `catalogue_seq` uses latest async sequence (not bounded by `entryWallMs`), and scan timestamps precede enumeration.
+  - `V08` (Medium, `CsvExporter.kt:186-216, 296-339`, `CollectorCoordinator.kt:393-408`): SHA-256 hashes intended chunks only; `verifyExportParity` accepts discarded streams and fabricated 64-zero digests.
+  - `V09` (Medium, `ProbeLog.kt:85, 136-137`, `AppLaunch.kt:55, 146-153, 190-195`, `CollectorCoordinator.kt:335`): synchronous `Settings.Global.getInt` / `UserManager.getSerialNumberForUser` IPC on UI thread; `insertUsageImportBatch` bypasses `writerExecutor`.
+  - `V10` (Medium, `CollectorCoordinator.kt:277-294`, `UsageImportLogic.kt:544-554`, `docs/build003/agent4/TASK.md:92`): `B03-03` requires overlap and unqueried-gap tests, but UI always starts exactly at previous end.
+  - Additional limitations: (a) `importAvailable` counts failed/denied rows; `hasUnverifiedExclusions` discarded; (b) `HomeActivity.kt:67-69` clears boundary listener before `probe.unregister()`; (c) `CollectorIntegrationChecks.kt:589-609, 729-744` omits 2 claimed clock-jump rows and manually supplies enrichment; (d) `HomeActivity.kt:131-138` SAF picker lacks `EXTRA_LOCAL_ONLY` hint.
+- **Correction Wave 3A (parallel, strictly disjoint, compiles standalone against `ed6d0be`):**
+  - `agent1-w3` (`reflect/build003/agent1-w3`, `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent1`): `V06`, `V09` UI-thread IPC in `ProbeLog`/`AppLaunch`, `HomeActivity` unregister order + `EXTRA_LOCAL_ONLY`, `SelectionChecks.kt`, `HomeSessionChecks.kt` (`docs/build003/agent1/TASK.md`).
+  - `agent2-w3` (`reflect/build003/agent2-w3`, `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent2`): `V08` real read-back RFC-4180 + SHA-256 verification, `V09` single-writer `insertUsageImportBatch`, `V05`/`V04`/`V01`/`V07` store APIs, `CollectorStorageChecks.kt` (`docs/build003/agent2/TASK.md`).
+  - `agent3-w3` (`reflect/build003/agent3-w3`, `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent3`): `V02` out-of-order batch exclusion, `V03` `skippedEntryCount` `GAP` safety, `V07` post-enumeration scan timestamps, `CatalogueChecks.kt` (`docs/build003/agent3/TASK.md`).
+  - `agent4-w3` (`reflect/build003/agent4-w3`, `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent4`): `CollectorIntegrationChecks.kt` fixture reconciliation + `V05` unfiltered check; `B03-01`–`B03-12` + Steps 1–8 procedure reconciliation for `V01`/`V04`/`V06`/`V08`/`V10` (`docs/build003/agent4/TASK.md`).
+- **Blocked Wave 3B (`agent1-w3b`, no branch/worktree yet):** wire `CollectorCoordinator.kt` (+ pure-Kotlin `CollectorCoordinatorLogic.kt` + `CollectorCoordinatorChecks.kt`), `HomeActivity.kt`, `LauncherScreen.kt` (`"Re-import last 1h"`), and `CollectorIntegrationChecks.kt` real read-back verification against integrated Wave 3A (`V01`, `V04`, `V05`, `V07`, `V08`, `V09`, `V10`, `importAvailable`, `hasUnverifiedExclusions`, cached `bootCount`/`userSerial`), rebuild fresh Build 003 candidate APK, run all 8 JVM suites, and submit to Codex for independent reverification.
+- No orchestrator implementation performed. Collection clock: **NOT STARTED**.
 
 ## Append future entries
 

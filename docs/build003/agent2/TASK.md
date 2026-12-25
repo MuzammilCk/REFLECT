@@ -127,3 +127,55 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
   - `home_sessions` allows `context_status`, `exclusion_policy_version`, and `catalogue_seq` to be `NULL` for unenriched Wave 1 session inserts; `launch_events.session_id` has an index and no FK constraint so orphan taps are always preserved.
   - Default SQLite rollback journal mode is kept (avoiding stray `-wal`/`-shm` files on single-writer access).
 - Blockers: none for Wave 1 integration. Existing Build 002 files, manifest, Gradle files, and other workers' records remain untouched.
+
+---
+
+## Wave 3A Assignment · Correction Wave (`V08` real read-back CSV verification + `V01`/`V04`/`V05`/`V07`/`V09` store APIs)
+
+- Status at dispatch: **assigned (Wave 3A)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent2` on branch `reflect/build003/agent2-w3`.
+- Prerequisite: Build 003 candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (`0e49dfc` state record; Codex verdict `BLOCKED`). Exact Wave 3A base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/main/java/com/reflect/launcher/CsvExporter.kt`
+  - `app/src/main/java/com/reflect/launcher/CollectorStore.kt`
+  - `app/src/test/java/com/reflect/launcher/CollectorStorageChecks.kt`
+  - `docs/build003/agent2/TASK.md` (Wave 3A Progress section only; preserve Wave 1 progress)
+
+### Required fixes
+
+1. **`V08` (Medium / high data-reliability priority — actual exported file integrity):**
+   - Extend `ExportFileResult` with `readBackVerified: Boolean = false`, `actualRowCount: Long? = null`, and `actualSha256Hex: String? = null` (do **not** weaken existing fields).
+   - Add `CsvExporter.parseRfc4180RecordCount(utf8Stream: InputStream)` (pure-Kotlin streaming RFC-4180 parser handling quoted commas, doubled quotes, and embedded `\r`/`\n` accurately — never naive line count!) and `CsvExporter.verifyWrittenStream(expected: ExportFileResult, readStream: () -> InputStream): ExportFileResult` which re-reads the **actual written destination bytes**, computes their true SHA-256 and header-excluded RFC-4180 record count, throws `ExportParityException` on missing/empty/truncated stream, header mismatch, record-count mismatch, or SHA-256 mismatch, and returns a copy with `readBackVerified = true`, `actualRowCount`, `actualSha256Hex`.
+   - Harden `CsvExporter.verifyExportParity(files, expectedCounts, expectedFileNames)` to **require** `file.readBackVerified == true`, `file.actualRowCount == expected`, AND `file.actualSha256Hex == file.sha256Hex` (rejecting discarded streams and fabricated 64-zero digests with `ExportParityException`!).
+   - In `CollectorStore.kt`, add `exportAllCsvVerified(writerProvider: (String) -> Writer, readBackProvider: (String) -> InputStream): ExportSummary` running write + flush/close + read-back verification inside the snapshot executor flow. Keep existing `exportAllCsv(writerProvider)` signature compiling for Wave 3A (document it as unverified / superseded by `exportAllCsvVerified`, or fail if called without read-back — wait: keep compiling only; Wave 3B switches `CollectorCoordinator.kt` to `exportAllCsvVerified`!).
+2. **`V09` (Medium — single-writer executor for all writes):** Route `insertUsageImportBatch` (when called off `writerExecutor`) through `writerExecutor` via a synchronous `submitSync` helper so **100%** of SQLite writes execute on `reflect-collector-db`. Keep direct execution safe when already on `writerThreadId`.
+3. **`V05` (High — preserve clock-jump evidence in production queries):** Add `queryAllUsageEventsForContext(): List<UsageEventRow>` returning all imported rows (**no** `WHERE event_wall_ms <= ?` filter — keeps `[300, 150]` around `homeEntry = 200` intact so `UsageImportLogic` detects `clockJump` while still ignoring future events when choosing `prev_app_*`!). Keep old `queryUsageEventsForContext` compiling until Wave 3B switches over.
+4. **`V04` (High — safe retry watermark):** Add:
+   - `queryLastCompletedImportEnd(): Long?` (`WHERE status = 'success' AND query_end_wall_ms > 0` — strictly excludes `'partial'`, `'failed'`, `'permissionDenied'`!).
+   - `hasSuccessfulOrPartialImport(): Boolean` (`WHERE status IN ('success', 'partial')` — strictly excludes `'failed'` and `'permissionDenied'`!).
+5. **`V01` & `V07` (High/Medium — context reconciliation & entry-bounded catalogue linkage):** Add:
+   - `querySessionsForContextReconciliation(): List<HomeSessionRow>` (sessions where `context_status IS NULL OR context_status IN ('pendingImport', 'missingUsageAccess', 'noPriorRealApp')` ordered chronologically).
+   - `updateSessionContext(sessionId, prevAppId, prevAppPackage, prevAppClass, prevAppEventWallMs, prevAppAgeMs, contextStatus, exclusionPolicyVersion, gapFlagToMerge, catalogueSeq)` running transactionally on `writerExecutor`, merging `gapFlagToMerge` (deduped comma-joined) without dropping existing session gap codes and updating `catalogue_seq` only when supplied/bounded.
+   - `queryCatalogueHistoryAll(): List<CatalogueHistoryRow>` (ordered `catalogue_seq ASC, history_id ASC`) so Wave 3B passes full history into `CatalogueLogic.reconstructAtWallMsWithStatus(..., entry.wallMs)` (never `lastCatalogueSeq`!).
+6. **Regression checks (`CollectorStorageChecks.kt`):**
+   - Reproduce/reject discarded output stream (`ByteArrayInputStream(ByteArray(0))` → `ExportParityException`).
+   - Reproduce/reject fabricated 64-zero digest (`"0".repeat(64)` → `ExportParityException`).
+   - Verify corrupted single byte in read-back stream throws `ExportParityException`.
+   - Verify valid UTF-8 RFC-4180 CSV with embedded `\r\n`, commas, quotes, Unicode, and `NULL`s passes `verifyWrittenStream` + `verifyExportParity` with exact record count and SHA-256.
+   - Verify `CollectorStore` DDL/header invariants remain intact.
+
+### Checks & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorStorageChecksKt
+```
+
+Note: `CollectorIntegrationChecksKt` will be updated in Wave 3B to call `verifyWrittenStream` — do not modify it in Wave 3A. Do **not** run `:app:assembleDebug` (preserve candidate APK until Wave 3B). Zero new dependencies, zero device/ADB access, no merge/push. Commit implementation + checks first, then Wave 3A Progress separately; mark at most **ready for integration**.
+
+### Wave 3A Progress
+
+Status: assigned (Wave 3A — awaiting owner dispatch).

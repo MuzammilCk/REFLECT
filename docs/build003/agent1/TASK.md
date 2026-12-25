@@ -254,3 +254,51 @@ sha256sum "$APK"
 
 - No blockers. All writable paths are within the assigned scope; `HomeSession.kt`, `ProbeLog.kt`, `SessionEvents.kt`, `Selection.kt`, `UsageImporter.kt`, `CollectorStore.kt`, `CatalogueTracker.kt` dependencies and tests other than `UsageImportChecks.kt` were left untouched.
 - Handoff: worktree left intact; no merge, push or stage changes. Final `git status --short --branch` after this progress commit recorded in the handoff response.
+
+---
+
+## Wave 3A Assignment · Correction Wave (`V06`, `V09` UI-thread IPC, `HomeActivity` teardown/SAF)
+
+- Status at dispatch: **assigned (Wave 3A)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent1` on branch `reflect/build003/agent1-w3`.
+- Prerequisite: Build 003 candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (`0e49dfc` state record; Codex verdict `BLOCKED`). Exact Wave 3A base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/main/java/com/reflect/launcher/Selection.kt`
+  - `app/src/main/java/com/reflect/launcher/AppLaunch.kt`
+  - `app/src/main/java/com/reflect/launcher/ProbeLog.kt`
+  - `app/src/main/java/com/reflect/launcher/HomeActivity.kt`
+  - `app/src/test/java/com/reflect/launcher/SelectionChecks.kt`
+  - `app/src/test/java/com/reflect/launcher/HomeSessionChecks.kt`
+  - `docs/build003/agent1/TASK.md` (Wave 3A Progress section only; preserve Wave 1 & Wave 2)
+
+### Required fixes
+
+1. **`V06` (High — Logcat privacy violation):** In `Selection.kt:33-42`, remove `component=...` and `userSerial=...` from `SelectionRecord.formatLogLine()` for `event=appTap` so **zero** package names, class names, app labels, or profile serials are ever emitted to Logcat (`ReflectHome`). Keep `componentRef` and `userSerial` strictly in memory on `SelectionRecord` so `AppLaunch.buildLaunchEventRow()` still persists full `app_id`, `package_name`, `class_name`, and `user_serial` into SQLite `launch_events` (exported locally only). You may log non-identifying booleans (`hasTarget=true|false`) if helpful, never any string identifier. Keep `result=requested` ≠ render wording intact.
+2. **`V09` (Medium — synchronous UI-thread provider/IPC queries):**
+   - In `ProbeLog.kt:85, 136-140`, remove synchronous `Settings.Global.getInt(..., BOOT_COUNT)` from `record()`; accept optional `bootCountProvider: () -> Int? = { null }` (Wave 3B supplies background-cached value).
+   - In `AppLaunch.kt:55, 146-157, 190-199`, remove synchronous `Settings.Global.getInt` and `UserManager.getSerialNumberForUser` from `select()` / `buildLaunchEventRow()`; accept optional `bootCountProvider: () -> Int? = { null }` and `userSerialProvider: (UserHandle) -> Long? = { null }` (Wave 3B supplies background-cached values; unknown serial stays `null` / `@u_unknown`, never guessed `0`!). Preserve existing constructor defaults and `select(component, user, sessionId, sessionKey)` signature so Wave 3A compiles cleanly against untouched `CollectorCoordinator.kt` / `LauncherScreen.kt`.
+3. **Additional findings in `HomeActivity.kt`:**
+   - Lines `67-69`: call `probe.unregister()` **before** setting `probe.onBoundaryEvent = null` so any `receiverUnregistrationFailed` gap reaches persistence.
+   - Lines `131-138`: add `putExtra(Intent.EXTRA_LOCAL_ONLY, true)` to the `ACTION_OPEN_DOCUMENT_TREE` intent as a local-storage hint (providers may still ignore hints; owner procedure retains local-only instruction).
+4. **Regression checks (production-path):**
+   - `SelectionChecks.kt`: update existing assertions AND add explicit `V06` regression check verifying `formatLogLine()` contains NO `component=`, NO `userSerial=`, NO package/class substring, and NO numeric serial, while in-memory `SelectionRecord` retains sanitized `componentRef` and normalized `userSerial` for SQLite persistence. Keep all exception-suppression, rapid-tap, orphan-null-session, and failure-category checks intact.
+   - `HomeSessionChecks.kt`: add explicit check verifying `receiverUnregistrationFailed` emits a `SessionBoundaryEvent.Gap` while listener is attached and `bootCount = null` is accepted cleanly without inventing `0`.
+
+### Checks & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt SelectionChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+```
+
+Do **not** run `:app:assembleDebug` (preserve candidate APK on disk until Wave 3B integrates). Zero new dependencies, zero device/ADB access, zero Logcat package/serial leaks, no merge/push. Commit implementation + checks first, then Wave 3A Progress separately; mark at most **ready for integration**.
+
+### Wave 3A Progress
+
+Status: assigned (Wave 3A — awaiting owner dispatch).

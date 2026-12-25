@@ -389,3 +389,46 @@ REFLECT Build 003 — Supervised C12 Report (non-sensitive summary)
   - Owner procedure references `versionCode='3'`, `versionName='003'`, label `REFLECT Data Collector`, and `PACKAGE_USAGE_STATS` only per `docs/STATE.md` Wave 2 contract; verify exact values against `agent1-w2` and the fresh independent verifier report before running Step 2.
   - Reminder in Step 6: use an RFC-4180 CSV parser (e.g. Python `csv.reader`) for row-count parity rather than `wc -l`, because embedded newlines inside quoted fields span multiple lines.
 - **Blockers:** none for Wave 2 integration.
+
+---
+
+## Wave 3A Assignment · Correction Wave (`V06`/`V10` procedure, `V01`/`V04`/`V08` checklist & fixture integrity)
+
+- Status at dispatch: **assigned (Wave 3A)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent4` on branch `reflect/build003/agent4-w3`.
+- Prerequisite: Build 003 candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (`0e49dfc` state record; Codex verdict `BLOCKED`). Exact Wave 3A base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt`
+  - `docs/build003/agent4/TASK.md` (update `B03-01`–`B03-12` + Steps 1–8 procedure sections cleanly to remove `V01`/`V04`/`V06`/`V08`/`V10` contradictions, and append Wave 3A Progress; preserve Wave 1 & Wave 2 historical progress sections verbatim)
+
+### Required fixes
+
+1. **`CollectorIntegrationChecks.kt` (reconcile evidence limitations flagged by Codex):**
+   - Fix `CollectorIntegrationChecks.kt:589-609`: include the **actual** `clockJumpBatch.events` inside the exported `fixture.usageEvents` (instead of claiming `insertedCount = 2` in `import_log` while omitting those 2 rows from `usage_events.csv`!). Assert `importLogs.sumOf { it.insertedCount } == fixture.usageEvents.size` (or exact per-batch exported row-count parity matching `import_log`!).
+   - Fix `CollectorIntegrationChecks.kt:729-744`: explicitly label synthetic context enrichment as pure-Kotlin resolver test (not claiming to prove `CollectorCoordinator` persistence wiring, which is covered in Wave 3B `CollectorCoordinatorChecks.kt`!).
+   - Add a `V05` regression check passing **unfiltered** full-batch events (`[300, 150]`, `homeEntry = 200`) into `UsageImportLogic.resolvePreviousAppContext`, confirming `clockJump` + `prevAppAgeMs == null` (never filtering out future events before calling the resolver!).
+   - Keep `CollectorIntegrationChecks.kt` compiling and passing against `ed6d0be` in Wave 3A (Wave 3B updates `verifyExportParity` read-back once Agent 2 merges!).
+2. **`docs/build003/agent4/TASK.md` (`B03-01`–`B03-12` & Steps 1–8 procedure):**
+   - **`V06`:** State explicitly in `Step 5` and `Step 7` that `event=appTap` in Logcat emits **no** `component=`, `userSerial=`, package name, class name, app label, or profile serial (full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`).
+   - **`V01`:** Update `B03-07` to verify post-import context reconciliation: open `<target-A>` → return Home → tap `"Import usage events"` → confirm the earlier Home session row is updated with `<target-A>` (not left stuck at stale context or `pendingImport`).
+   - **`V04`:** Update `B03-02`/`B03-03` notes to confirm `partial` / `failed` / `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it).
+   - **`V08`:** Update `B03-09`/`B03-10` to note exported SAF files are re-read, RFC-4180 record-counted, and SHA-256 verified against the actual written bytes (`parity=true` verifies actual SAF contents, not intended buffer text).
+   - **`V10`:** Update `B03-03` to use the explicit `"Re-import last 1h"` button for controlled overlapping deduplication verification, and state honestly how unqueried gaps occur/are verified (single incremental import window capped at `24h` so >24h elapsed produces an honest `unqueriedGap`, supplemented by JVM gap checks — never claim an unreachable manual trigger!).
+   - Retain explicit **local-storage-only SAF destination** instruction (note `EXTRA_LOCAL_ONLY` is a provider hint, not an enforcement guarantee).
+   - Re-run `bash -n` on every fenced `sh` block (do not run ADB).
+
+### Checks & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorIntegrationChecksKt
+```
+
+Do **not** run `:app:assembleDebug`. Zero device/ADB access, no merge/push. Commit `CollectorIntegrationChecks.kt` first, then `TASK.md` separately; mark at most **ready for integration**.
+
+### Wave 3A Progress
+
+Status: assigned (Wave 3A — awaiting owner dispatch).
