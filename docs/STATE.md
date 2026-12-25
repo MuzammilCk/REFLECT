@@ -2,11 +2,28 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector** (Wave 1 planning / Gate A).
-- Status: **BUILD_002_CLOSED / BUILD_003_PLANNING**. Owner accepted Build 002 with its documented verification results and limitations and explicitly authorized Build 003.
-- Next permitted action: Establish Build 003 Wave 1 task contracts, baseline commit, branches and isolated worktrees, then stop at `AWAITING_WORKER_HANDOFFS`. No worker implementation by orchestrator.
-- Current gate: Build 003 Wave 1 worker handoffs required; Wave 2 integration/wiring awaits Wave 1 integration. Experiment 001 collection requires Build 004 and owner approval.
+- Owner-authorized stage: **Build 003 — Data Collector**.
+- Status: **AWAITING_WORKER_HANDOFFS** (Wave 1 dispatched manually).
+- Next permitted action: Owner dispatches Wave 1 workers 1–4 in their isolated worktrees below. Orchestrator resumes at Gate B only after real worker handoffs arrive. Do not begin Wave 2 wiring, Build 004, or collection.
+- Current gate: Build 003 Wave 1 integration → Wave 2 wiring/integration → independent verification → owner C12 collector checks & gate acceptance (reconstructing historical candidate sets, completeness, deduplication, export).
 - Collection clock: NOT STARTED.
+
+### Build 003 — coordination
+
+- Integration branch `main`. Build 002 closed and pinned at `649d5791b622df12c2b24921abf6d02799beceaa` (verbatim manifest SHA-256 `5f3b7810cc59807eb0b6027609be84b5c8cb7b1c58ddc47913700088534a0097`, verified APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`).
+- Common Wave 1 baseline: direct child commit of `649d579` adding all four Build 003 Wave 1 contracts (exact SHA recorded in the next chronological entry and dispatch packet).
+- Zero new external dependencies (pure Android SDK API 30+: `SQLiteOpenHelper`, `UsageStatsManager`, `LauncherApps` + `LauncherApps.Callback`, SAF CSV export, pure-Kotlin JVM check runners).
+
+| Worker and deliverable | Task | Branch | Worktree | Wave / deps |
+|---|---|---|---|---|
+| 1 · Session correctness (`F1`/`F2`/`F4`/`F5`), durable IDs and `SessionEvents` | `docs/build003/agent1/TASK.md` | `reflect/build003/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent1` | Wave 1 (ready; no sibling deps) |
+| 2 · Durable SQLite storage (`CollectorSchema`/`CollectorStore`) and RFC-4180 CSV exporter | `docs/build003/agent2/TASK.md` | `reflect/build003/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent2` | Wave 1 (ready; no sibling deps) |
+| 3 · Usage access, `UsageEvents` importer and previous-app context | `docs/build003/agent3/TASK.md` | `reflect/build003/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent3` | Wave 1 (ready; no sibling deps) |
+| 4 · Historical catalogue tracker, candidate reconstruction and Build 003 checklist | `docs/build003/agent4/TASK.md` | `reflect/build003/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent4` | Wave 1 (ready; no sibling deps) |
+
+- **Integration order (Wave 1):** 1 → 2 → 3 → 4 (all strictly disjoint paths; no Wave 1 manifest/Gradle/Activity/UI edits).
+- **Blocked Wave 2 (no branch/worktree yet — wait until Wave 1 integrates):** wire `CollectorCoordinator` + single background SQLite writer in `HomeActivity.kt`, update `AppLaunch.kt` to share `ProbeLog.processRunId` and persist `launch_events`, add minimal manual collector controls (Usage access Settings, manual Import, SAF CSV export, non-sensitive summary counts) in `LauncherScreen.kt` (plus `L2` note wording update at line 432), add only `<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />` (and label `"REFLECT Data Collector"`) in `AndroidManifest.xml`, bump `versionCode=3`/`versionName="003"` in `app/build.gradle.kts`, and add `CollectorIntegrationChecks.kt`. Note: `home_sessions.prev_app_id` reflects package/component only (no profile serial in `UsageEvents`).
+- **Carryover to Build 004:** Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20` (broken physical power button), unprofiled `F6`, JUnit/Android test gaps `F7`, checklist clarifications `F8`, and `F3` / provisional `F2` / unverified Recents/SystemUI/permission-dialog component IDs. Codex performs an additional comprehensive audit after Build 004 (does not waive per-gate independent verification).
 
 ### Build 002 — archived coordination
 
