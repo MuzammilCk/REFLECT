@@ -30,6 +30,8 @@ internal class CatalogueTracker(
     // batch append run serialized through the single store writer and rapid callbacks can
     // never collide on catalogue_seq.
     private val storageSerializer: ((() -> Unit) -> Unit)? = null,
+    // Optional cached boot count provider (Wave 3B supplies a background-cached value).
+    private val bootCountProvider: (() -> Int?)? = null,
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -218,13 +220,6 @@ internal class CatalogueTracker(
     }
 
     private fun captureScanInput(forceSnapshot: Boolean): CatalogueScanInput {
-        val wallMs = System.currentTimeMillis()
-        val elapsedMs = SystemClock.elapsedRealtime()
-        val tz = TimeZone.getDefault()
-        val timezoneId = tz.id
-        val utcOffsetMs = tz.getOffset(wallMs)
-        val bootCount = readBootCount()
-
         val launcherApps = try {
             appContext.getSystemService(LauncherApps::class.java)
         } catch (_: RuntimeException) {
@@ -232,15 +227,10 @@ internal class CatalogueTracker(
         }
 
         if (launcherApps == null) {
-            return CatalogueScanInput(
-                effectiveWallMs = wallMs,
-                effectiveElapsedRealtimeMs = elapsedMs,
-                timezoneId = timezoneId,
-                utcOffsetMs = utcOffsetMs,
-                bootCount = bootCount,
+            return buildScanInput(
+                forceSnapshot = forceSnapshot,
                 profilesAvailable = false,
                 profiles = emptyList(),
-                forceSnapshot = forceSnapshot,
             )
         }
 
@@ -251,15 +241,10 @@ internal class CatalogueTracker(
         }
 
         if (profiles.isNullOrEmpty()) {
-            return CatalogueScanInput(
-                effectiveWallMs = wallMs,
-                effectiveElapsedRealtimeMs = elapsedMs,
-                timezoneId = timezoneId,
-                utcOffsetMs = utcOffsetMs,
-                bootCount = bootCount,
+            return buildScanInput(
+                forceSnapshot = forceSnapshot,
                 profilesAvailable = false,
                 profiles = emptyList(),
-                forceSnapshot = forceSnapshot,
             )
         }
 
@@ -288,12 +273,17 @@ internal class CatalogueTracker(
                 )
             } else {
                 val entries = ArrayList<RawCatalogueEntry>(activities.size)
+                var skippedEntries = 0
                 for (info in activities) {
                     val component = try {
                         info.componentName
                     } catch (_: RuntimeException) {
                         null
-                    } ?: continue
+                    }
+                    if (component == null) {
+                        skippedEntries++
+                        continue
+                    }
                     val label = try {
                         info.label?.toString()
                     } catch (_: RuntimeException) {
@@ -313,10 +303,32 @@ internal class CatalogueTracker(
                         userSerial = serial,
                         entries = entries,
                         readSucceeded = true,
+                        skippedEntryCount = skippedEntries,
                     ),
                 )
             }
         }
+
+        return buildScanInput(
+            forceSnapshot = forceSnapshot,
+            profilesAvailable = true,
+            profiles = outcomes,
+        )
+    }
+
+    private fun buildScanInput(
+        forceSnapshot: Boolean,
+        profilesAvailable: Boolean,
+        profiles: List<ProfileScanOutcome>,
+    ): CatalogueScanInput {
+        // Capture timestamps and timezone AFTER enumeration finishes so the snapshot reflects
+        // the completed observation rather than predating slow LauncherApps enumeration.
+        val wallMs = System.currentTimeMillis()
+        val elapsedMs = SystemClock.elapsedRealtime()
+        val tz = TimeZone.getDefault()
+        val timezoneId = tz.id
+        val utcOffsetMs = tz.getOffset(wallMs)
+        val bootCount = readBootCount()
 
         return CatalogueScanInput(
             effectiveWallMs = wallMs,
@@ -324,8 +336,8 @@ internal class CatalogueTracker(
             timezoneId = timezoneId,
             utcOffsetMs = utcOffsetMs,
             bootCount = bootCount,
-            profilesAvailable = true,
-            profiles = outcomes,
+            profilesAvailable = profilesAvailable,
+            profiles = profiles,
             forceSnapshot = forceSnapshot,
         )
     }
@@ -339,11 +351,21 @@ internal class CatalogueTracker(
         }
     }
 
-    private fun readBootCount(): Int? = try {
-        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT)
-    } catch (_: Settings.SettingNotFoundException) {
-        null
-    } catch (_: RuntimeException) {
-        null
+    private fun readBootCount(): Int? {
+        val provider = bootCountProvider
+        if (provider != null) {
+            return try {
+                provider()
+            } catch (_: RuntimeException) {
+                null
+            }
+        }
+        return try {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT)
+        } catch (_: Settings.SettingNotFoundException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
     }
 }
