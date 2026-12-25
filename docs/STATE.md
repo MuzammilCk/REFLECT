@@ -3,10 +3,10 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 001 — Home Probe**.
-- Status: Build 001 integrated and independently reviewed. WAITING FOR SUPERVISED C12 TESTS AND OWNER REVIEW.
-- Current gate: actual C12 evidence, local trace review and explicit owner approval required before Build 002.
+- Status: Build 001 open. Owner reports the initial physical C12 smoke test passed. Supervised validation is in progress.
+- Current gate: T01–T14, local diagnostic evidence review, stock Home restoration, probe shutdown, independent verification of device evidence and owner acceptance remain pending. Build 002 is unauthorized.
 - Collection clock: NOT STARTED.
-- Next permitted action: Follow the [owner procedure](build001/agent3/TASK.md) on the authorized C12, beginning with stock Home identification and external recovery. Do not infer sessions, add an app list or begin later builds.
+- Next permitted action: Confirm external ADB recovery before further testing, then continue the [owner procedure](build001/agent3/TASK.md). Restore stock Home and verify probe shutdown after each supervised session. Do not infer sessions or begin later builds.
 
 ### Coordination (Codex maintains)
 
@@ -15,7 +15,7 @@
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
-- Build and local checks passed with seven lint warnings. Independent review complete with no unresolved findings. No C12 evidence yet. Installation, external recovery, Home choice, T01–T14, restoration, shutdown and trace review pending. Keep all traces local outside Git.
+- Build and local checks passed with seven lint warnings. Independent implementation review found no unresolved issues. C12 smoke test passed per owner. External ADB recovery, RAM and navigation mode still need confirmation. Keep all traces local outside Git.
 
 ## 2026-12-25 — initial handoff
 
@@ -63,6 +63,12 @@
 - On 741a3ba, `./gradlew --offline --no-daemon --max-workers=4 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` succeeded (5 executed, 41 up-to-date). Unit tests NO-SOURCE. Local synthetic ProbeLog checks passed again. Unchanged APK hash. No device or emulator checks.
 - Lint reported 0 errors and 7 warnings in `app/build/reports/lint-results-debug.txt`. Retained API 33+ Back opt-out alongside legacy handling, pinned AGP, disabled backup without newer transfer rules (no stored data), no custom icon and three English string literals for this test probe.
 - Second independent verifier checked the amended candidate, APK and report. Low shutdown finding resolved by procedure. Ready for supervised testing only. All worker branches and clean worktrees retained. No push, stage advancement or collection.
+
+## 2026-12-25 — Build 001 physical smoke test
+
+- Owner confirmed Realme C12 (RMX2189), Android 11 / API 30, stock Home `com.oppo.launcher/.Launcher`.
+- APK installation and default Home selection succeeded. The probe rendered, both Settings controls worked, and Home and Back behaved as expected during the smoke test.
+- Owner started Logcat recording outside the repository. Diagnostic fields and lifecycle sequences have not yet been reviewed. No individual T01–T14 result recorded. Build 001 remains open and experimental collection has not started.
 
 ## Append future entries
 
