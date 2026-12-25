@@ -3,10 +3,26 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: AUTHORIZED, IMPLEMENTATION NOT STARTED. The owner formally accepted and closed Build 001 on 2026-12-25.
-- Next permitted action: Orchestration planning in a fresh Codex session when the owner provides the kickoff. No Build 002 plan, scaffolding, worker assignments, branches or worktrees have been created.
+- Status: **AWAITING_WORKER_HANDOFFS** at Gate A. Owner-dispatched external workers only. No Build 002 implementation or handoffs recorded.
+- Next permitted action: Owner dispatches wave 1. Codex resumes at Gate B on real handoffs or an explicit request to inspect completed branches.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
+
+### Build 002 — coordination
+
+- Integration branch `main`. Authorization `9a69a85`, unchanged owner rules committed at `b365f82`. Common wave 1 baseline is the direct child of `b365f82` adding the four contracts below.
+- All four assigned in parallel, without cross-branch dependencies. Worktrees are separate checkouts, not permission boundaries. Only contract paths are writable.
+
+| Worker and deliverable | Task | Branch | Worktree |
+|---|---|---|---|
+| 1 · Home sessions, probe signals and synthetic checks | `docs/build002/agent1/TASK.md` | `reflect/build002/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent1` |
+| 2 · Alphabetical list, selection callback and recovery | `docs/build002/agent2/TASK.md` | `reflect/build002/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent2` |
+| 3 · Tap, launch request, result and synthetic checks | `docs/build002/agent3/TASK.md` | `reflect/build002/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent3` |
+| 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
+
+- Review contract findings first. Integrate accepted wave 1 contributions in order 1 → 2 → 3 → 4 and run integrated checks. Return defects to their workers.
+- **Blocked wave 2** uses Agent 3 for Activity wiring, replacement of the old probe screen and build identification. Requires integrated implementation slices, resolved contract issues, checked combined baseline and new dispatch. Reuse its task and prepare its worktree only after prerequisites. No wave 2 edits in wave 1.
+- No candidate or verifier yet. Fresh read-only review follows integrated wiring and checks. All Build 002 C12 checks and owner acceptance pending. No raw traces needed by workers.
 
 ### Build 001 — archived coordination
 
@@ -86,6 +102,11 @@
 - `USER_PRESENT` alone does not establish a new Home session. Use these observations when evaluating session detection against the frozen definitions. No session boundaries were inferred from the probe.
 
 The owner authorized Build 002 — Bare Launcher for the next session. No implementation or planning began during closure. Experiment 001 remains frozen and collection remains off.
+
+## 2026-12-25 — Build 002 kickoff
+
+- Owner requested manual Gate A orchestration. Inspected controls, Build 001 handoffs, Git log, status, worktrees and app sources. Compared with `741a3ba` using `git diff --name-only` on app and build paths, with no differences. Preserved the sole pending edit, the owner's AGENTS.md rules, unchanged. No unreviewed launcher implementation found.
+- Verified cached Corretto JDK 17.0.21.1, SDK 35 rev 2, Build Tools 34.0.0, Gradle 8.9 distribution, AGP 8.7.3 and Kotlin plugin 2.0.21 availability. System ADB 1.0.41. Prepared four non-overlapping contracts under `docs/build002/`. No code, build, test, device, verifier or collection activity.
 
 ## Append future entries
 
