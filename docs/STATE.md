@@ -3,15 +3,15 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: **AWAITING_WORKER_HANDOFFS** after Gate B review of all four wave 1 submissions. Agents 1, 2 and 4 need corrections. Agent 3 passed slice review and awaits integration in order. No merges.
-- Next permitted action: Owner returns the three corrections to the original workers on their existing branches with unchanged write scopes. Codex rechecks revised handoffs before integration. Wave 2 remains blocked.
+- Status: Gate B integration in progress. After the branch review the owner asked Codex directly to finish the outstanding Build 002 fixes and remaining work.
+- Next permitted action: Codex corrects reviewed session, UI and procedure issues, integrates the four submissions, completes Activity wiring and build identification, then hands off for fresh independent verification.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
 
 ### Build 002 — coordination
 
 - Integration branch `main`. Authorization `9a69a85`, unchanged owner rules committed at `b365f82`. Common wave 1 baseline `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` contains all four contracts.
-- Wave 1 corrections are independent. Continue from the reviewed tips below. Preserve history and record corrected evidence in each worker's own handoff. Only original wave 1 contract paths are writable.
+- Owner exception for this integration only. Apply the listed corrections and their checks on main. Preserve the external handoffs, worker branches and worktrees.
 
 | Worker and deliverable | Task | Branch | Worktree |
 |---|---|---|---|
@@ -20,8 +20,7 @@
 | 3 · Tap, launch request, result and synthetic checks | `docs/build002/agent3/TASK.md` | `reflect/build002/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent3` |
 | 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
 
-- Review contract findings first. Integrate accepted wave 1 contributions in order 1 → 2 → 3 → 4 and run integrated checks. Return defects to their workers.
-- **Blocked wave 2** uses Agent 3 for Activity wiring, replacement of the old probe screen and build identification. Requires integrated implementation slices, resolved contract issues, checked combined baseline and new dispatch. Reuse its task and prepare its worktree only after prerequisites. No wave 2 edits in wave 1.
+- Integrate in order 1 → 2 → 3 → 4 with the reviewed corrections. Check combined work before final wiring. The owner's follow-up supersedes the planned second external dispatch.
 - No candidate or verifier yet. Fresh read-only review follows integrated wiring and checks. All Build 002 C12 checks and owner acceptance pending. No raw traces needed by workers.
 
 ### Build 001 — archived coordination
@@ -118,6 +117,10 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 - **Return 4** (`107719a → 11be306`). TASK.md:371 falsely reports no PID on transport errors. Require confirmed remote completion, mark errors inconclusive and keep stock restoration first. Reconcile millisecond ties vs event order (65, 311), fix reboot link (192 → C12-20), include actual manifest inspection for services/queries (235–243), and distinguish default Home from foreground visibility (326). Repeat syntax and coverage checks. No device execution.
 - Ran `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` in 1–3 using the recorded cache. All succeeded, zero lint errors and 6/14/6 warnings respectively. No XML test reports, Agent 2 NO-SOURCE. Used cached JDK 17 with `cpbase=app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$stdlib` where stdlib is the cached Kotlin 2.0.21 jar.
 - `"$JAVA_HOME/bin/java" -cp "$cpbase" com.reflect.launcher.HomeSessionChecksKt` exited 1 (36 passed, 5 failed in T6–T8). `"$JAVA_HOME/bin/java" -cp "$cpbase:$ANDROID_HOME/platforms/android-35/android.jar" app/build/tmp/agent2-check/Check.java` passed the existing untracked sorting/text checks. `"$JAVA_HOME/bin/java" -cp "$cpbase" com.reflect.launcher.SelectionChecksKt` passed 10 checks. Agent 4's 12 shell blocks passed `bash -n` individually. Counted 12 findings, 34 paper cases and 20 pending C12 scenarios.
+
+## 2026-12-25 — Build 002 integration authorization
+
+- Following the recorded review, owner directed Codex to finish the remaining work and fixes. This covers the outstanding corrections, tests, recovery procedure and planned wiring within Build 002. No change to frozen semantics, review independence, device gate or collection authority.
 
 ## Append future entries
 
