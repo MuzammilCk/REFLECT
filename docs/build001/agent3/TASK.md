@@ -82,13 +82,15 @@ For each attempt, note the scenario ID, action times, navigation mode, starting 
 | T10 | From Home open the shade and tap a benign test notification that opens an app. Skip if unavailable. |
 | T11 | Rotate Home to landscape and back with auto-rotate enabled. Check whether the Activity instance changed. Record blocked rotation or lack of recreation. |
 | T12 | If supported, switch navigation mode in Settings. Verify recovery again and repeat T01–T11 in the other mode. Note any OEM restrictions. |
-| T13 | Open Settings so the probe is behind it. Run `adb shell pidof com.reflect.launcher`, then `adb shell am kill com.reflect.launcher`. Invoke Home, recheck PID and inspect startup events. If a restart cannot be shown, mark inconclusive. Never force-stop. |
+| T13 | Open Settings so the probe is behind it. Run `adb shell pidof com.reflect.launcher`, then `adb shell am kill com.reflect.launcher`. Invoke Home, recheck PID and inspect startup events. If a restart cannot be shown, mark inconclusive. Do not force-stop for this test or while REFLECT is Home. |
 | T14 | With recovery still verified and unlock credentials available, restart via the power menu. Unlock, check which Home appears, reconnect ADB, restart capture in a new segment, rerun the resolver and verify the external recovery route. Note the capture gap and restore stock immediately. |
 
 The receiver observes only while registered between Activity creation and destruction. Recreation, failed registration, process death and reboot can leave gaps. Logcat is finite and may lose or replay entries. Elapsed time restarts at boot. Do not infer sessions or guaranteed callback order from these observations.
 
 ### 5. Restore after every test session
 
-Use the verified external route to select the recorded stock Home. Restore the original navigation and rotation settings. Press Home and visually confirm the stock launcher, then rerun the step 1 resolver and compare the exact component. Resolve any mismatch before normal use. Stop capture with Ctrl+C and restore prior USB debugging preferences once recovery is confirmed.
+Use the verified external route to select the recorded stock Home. Restore the original navigation and rotation settings. Press Home and visually confirm the stock launcher, then rerun the step 1 resolver and compare the exact component. Resolve any mismatch before normal use.
+
+Switching launchers and stopping laptop capture do not guarantee the receiver has stopped. **Only after confirming stock Home**, run `adb shell pidof com.reflect.launcher`. If it returns a PID, use system Settings → Apps → REFLECT Home Probe → Force stop to end the probe. Check again for no PID and verify Home still returns to the stock launcher. If you cannot confirm shutdown, keep the phone under supervision and resolve it before ordinary use. Stop capture with Ctrl+C and restore prior USB debugging preferences once recovery is confirmed.
 
 Record installation, recovery, restoration and outstanding checks in a non-sensitive summary. Keep raw logs and personal notes local, never commit, upload or send them to external agents. Reserve trace review for the owner and authorized local review. Stop at the Build 001 gate pending independent review and owner approval. Collection remains off.

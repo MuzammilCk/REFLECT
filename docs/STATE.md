@@ -10,12 +10,12 @@
 
 ### Coordination (Codex maintains)
 
-- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. Gradle assembly in progress.
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. Activity wiring 3a161c5, wrapper eb02da6. APK built on b1f3682. Recovery procedure amended after review.
 - All three handoffs reviewed and integrated from that baseline in the order below
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
-- Build, fresh review and actual C12 recovery, installation and T01–T14 pending. See local toolchain below. Restore stock Home after supervised testing.
+- Review follow-up, lint, actual C12 recovery, installation and T01–T14 pending. See local toolchain below. Restore stock Home after supervised testing.
 
 ## 2026-12-25 — initial handoff
 
@@ -51,6 +51,12 @@
 - Owner accepted the Android SDK license and authorized local installation. Verified distribution checksums for Corretto 17.0.21.1, Gradle 8.9, Android Platform 35 rev 2 and Build Tools 34.0.0. Generated wrapper, verified `./gradlew --offline --version`. Project uses AGP 8.7.3 and Kotlin 2.0.21.
 - In this checkout use `export CACHE="$HOME/.cache/reflect-build001"`, then `export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"`. The tool cache is outside Git.
 - Preliminary compile of all three sources with Gradle's embedded Kotlin 1.9.23 against android.jar 35 passed. Local synthetic JVM ProbeLog checks with substitute Android classes passed both SDK_INT branches (30/35), including allowlisting, repeat registration/cleanup, exception handling and instance IDs. No actual Android runtime evidence.
+
+## 2026-12-25 — APK and first independent review
+
+- Candidate b1f3682. `gradle --no-daemon --max-workers=4 :app:assembleDebug` passed (33 tasks executed). APK `app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `6f579cd66f6b8a4a510212dea0193303a50ff6fa76d8818abbf44c1a1ca05140`. Gradle warned about unaccepted separate Platform-Tools package in this SDK cache. System ADB available.
+- `apksigner verify --verbose` passed v2. `aapt2 dump permissions` and `dump xmltree` showed one exported singleTask Home, no permissions or services. `bash "$CACHE/smoke/smoke.sh"` passed against compiled Gradle classes (local synthetic substitutes only). `:app:testDebugUnitTest` NO-SOURCE.
+- Fresh verifier confirmed APK, synthetic branches, ownership and recovery, recommended supervised C12 testing. One low finding accepted. Receiver can survive restoring stock Home, so the agent3 procedure now requires confirming shutdown after verifying stock. Recheck pending. No device actions or collection.
 
 ## Append future entries
 
