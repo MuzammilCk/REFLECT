@@ -1,0 +1,805 @@
+package com.reflect.launcher
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.io.Writer
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Durable local SQLite storage for Build 003 REFLECT Data Collector.
+ *
+ * - Holds `context.applicationContext` only (never retains an `Activity`).
+ * - Executes all `enqueue*` writes on a single daemon thread (`reflect-collector-db`)
+ *   so zero slow disk I/O runs on the UI thread.
+ * - Executes `exportAllCsv` as a single read-consistent snapshot task on the same
+ *   executor after draining all prior queued writes, guaranteeing DB-vs-CSV parity.
+ * - Emits zero Logcat dumps of personal rows, package names, or app labels, and
+ *   performs zero network calls or automatic uploads.
+ *
+ * Synchronous query/write methods must be called off the UI thread.
+ */
+internal class CollectorStore(
+    context: Context,
+    private val onWriteError: ((operation: String) -> Unit)? = null
+) : SQLiteOpenHelper(
+    context.applicationContext,
+    CollectorSchema.DB_NAME,
+    null,
+    CollectorSchema.SCHEMA_VERSION
+) {
+    private val closed = AtomicBoolean(false)
+    private val writeErrorCount = AtomicLong(0L)
+    private val writerThreadId = AtomicLong(-1L)
+
+    private val writerExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, WRITER_THREAD_NAME).apply {
+            isDaemon = true
+            writerThreadId.set(id)
+        }
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        for (sql in CollectorSchema.ALL_CREATE_STATEMENTS) {
+            db.execSQL(sql)
+        }
+        val nowWallMs = System.currentTimeMillis()
+        putMeta(db, CollectorSchema.META_SCHEMA_VERSION, CollectorSchema.SCHEMA_VERSION.toString())
+        putMeta(db, CollectorSchema.META_EXPORT_FORMAT_VERSION, CollectorSchema.EXPORT_FORMAT_VERSION)
+        putMeta(db, CollectorSchema.META_EXCLUSION_POLICY_VERSION, CollectorSchema.EXCLUSION_POLICY_VERSION)
+        putMeta(db, CollectorSchema.META_CREATED_WALL_MS, nowWallMs.toString())
+        putMeta(db, CollectorSchema.META_LAST_CATALOGUE_SEQ, "0")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw IllegalStateException(
+            "Unsupported schema upgrade from v$oldVersion to v$newVersion; refusing to drop existing data"
+        )
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw IllegalStateException(
+            "Unsupported schema downgrade from v$oldVersion to v$newVersion; refusing to drop existing data"
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Non-blocking UI-safe enqueue API (single background daemon writer)
+    // -------------------------------------------------------------------------
+
+    fun enqueueSessionEntry(row: HomeSessionRow): Boolean = submitWrite("sessionEntry") {
+        insertSessionEntry(row)
+    }
+
+    fun enqueueSessionExit(
+        sessionId: String,
+        exitWallMs: Long,
+        exitElapsedRealtimeMs: Long,
+        terminationReason: String,
+        exitInstanceId: Int?,
+        gapFlag: String? = null
+    ): Boolean = submitWrite("sessionExit") {
+        updateSessionExit(
+            sessionId = sessionId,
+            exitWallMs = exitWallMs,
+            exitElapsedRealtimeMs = exitElapsedRealtimeMs,
+            terminationReason = terminationReason,
+            exitInstanceId = exitInstanceId,
+            gapFlag = gapFlag
+        )
+    }
+
+    fun enqueueSessionGap(row: SessionGapRow): Boolean = submitWrite("sessionGap") {
+        insertSessionGap(row)
+    }
+
+    fun enqueueLaunchEvent(row: LaunchEventRow): Boolean = submitWrite("launchEvent") {
+        insertLaunchEvent(row)
+    }
+
+    fun enqueueCatalogueBatch(rows: List<CatalogueHistoryRow>): Boolean = submitWrite("catalogueBatch") {
+        appendCatalogueBatch(rows)
+    }
+
+    fun enqueueUsageImport(batch: ImportLogRow, events: List<UsageEventRow>): Boolean =
+        submitWrite("usageImport") {
+            insertUsageImportBatch(batch, events)
+        }
+
+    // -------------------------------------------------------------------------
+    // Worker-thread synchronous write API
+    // -------------------------------------------------------------------------
+
+    fun insertSessionEntry(row: HomeSessionRow) {
+        CollectorSchema.validateTerminationReason(row.terminationReason)
+        val db = writableDatabase
+        db.insertOrThrow(CollectorSchema.TABLE_HOME_SESSIONS, null, toHomeSessionValues(row))
+    }
+
+    fun updateSessionExit(
+        sessionId: String,
+        exitWallMs: Long,
+        exitElapsedRealtimeMs: Long,
+        terminationReason: String,
+        exitInstanceId: Int?,
+        gapFlag: String? = null
+    ): Boolean {
+        CollectorSchema.validateTerminationReason(terminationReason)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val mergedGapFlag = if (gapFlag.isNullOrBlank()) {
+                null
+            } else {
+                val existingGap = querySingleString(
+                    db,
+                    "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?",
+                    arrayOf(sessionId)
+                )
+                mergeGapFlags(existingGap, gapFlag)
+            }
+
+            val values = ContentValues().apply {
+                put("exit_wall_ms", exitWallMs)
+                put("exit_elapsed_realtime_ms", exitElapsedRealtimeMs)
+                put("termination_reason", terminationReason)
+                putNullableInt("exit_instance_id", exitInstanceId)
+                if (mergedGapFlag != null) {
+                    put("gap_flag", mergedGapFlag)
+                }
+            }
+            val updated = db.update(
+                CollectorSchema.TABLE_HOME_SESSIONS,
+                values,
+                "session_id = ?",
+                arrayOf(sessionId)
+            )
+            db.setTransactionSuccessful()
+            return updated == 1
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun insertSessionGap(row: SessionGapRow): Long {
+        val db = writableDatabase
+        return db.insertOrThrow(CollectorSchema.TABLE_SESSION_GAPS, null, toSessionGapValues(row))
+    }
+
+    fun insertLaunchEvent(row: LaunchEventRow) {
+        CollectorSchema.validateLaunchOutcome(row.launchResult, row.failureCategory)
+        val db = writableDatabase
+        db.insertOrThrow(CollectorSchema.TABLE_LAUNCH_EVENTS, null, toLaunchEventValues(row))
+    }
+
+    /**
+     * Inserts a historical `UsageEvents` import batch transactionally using
+     * `INSERT OR IGNORE` deduplication on `dedup_key`.
+     *
+     * Never fabricates `event_elapsed_realtime_ms` (requires `null` on all rows).
+     * Persists actual SQLite-observed `raw_count`, `inserted_count`, and
+     * `deduplicated_count` into `import_log` (`raw == inserted + deduplicated`).
+     */
+    fun insertUsageImportBatch(batch: ImportLogRow, events: List<UsageEventRow>): UsageImportCounts {
+        CollectorSchema.validateImportStatus(batch.status)
+        for (event in events) {
+            require(event.eventElapsedRealtimeMs == null) {
+                "Historical UsageEvents must keep event_elapsed_realtime_ms = null"
+            }
+            require(event.dedupKey.isNotBlank()) { "dedup_key must not be blank" }
+        }
+
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var inserted = 0
+            var deduplicated = 0
+            for (event in events) {
+                val rowId = db.insertWithOnConflict(
+                    CollectorSchema.TABLE_USAGE_EVENTS,
+                    null,
+                    toUsageEventValues(event),
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+                if (rowId == -1L) {
+                    deduplicated++
+                } else {
+                    inserted++
+                }
+            }
+            val counts = UsageImportCounts(
+                rawCount = events.size,
+                insertedCount = inserted,
+                deduplicatedCount = deduplicated
+            )
+            val resolvedBatch = batch.copy(
+                rawCount = counts.rawCount,
+                insertedCount = counts.insertedCount,
+                deduplicatedCount = counts.deduplicatedCount
+            )
+            db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
+            db.setTransactionSuccessful()
+            return counts
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Appends one committed catalogue batch sharing a single monotonic `catalogue_seq`.
+     * Empty batches are ignored without advancing `last_catalogue_seq`.
+     */
+    fun appendCatalogueBatch(rows: List<CatalogueHistoryRow>): Long? {
+        if (rows.isEmpty()) return null
+        val seq = rows.first().catalogueSeq
+        require(seq >= 1L) { "catalogue_seq must be >= 1: $seq" }
+        for (row in rows) {
+            require(row.catalogueSeq == seq) {
+                "All rows in a catalogue batch must share one catalogue_seq ($seq vs ${row.catalogueSeq})"
+            }
+            CollectorSchema.validateCatalogueRow(row.changeType, row.isLaunchable)
+        }
+
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (row in rows) {
+                db.insertOrThrow(
+                    CollectorSchema.TABLE_CATALOGUE_HISTORY,
+                    null,
+                    toCatalogueHistoryValues(row)
+                )
+            }
+            val previousSeq = getMetaLong(db, CollectorSchema.META_LAST_CATALOGUE_SEQ) ?: 0L
+            if (seq > previousSeq) {
+                putMeta(db, CollectorSchema.META_LAST_CATALOGUE_SEQ, seq.toString())
+            }
+            db.setTransactionSuccessful()
+            return seq
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Worker-thread query & read-consistent snapshot export API
+    // -------------------------------------------------------------------------
+
+    fun querySummaryCounts(): CollectorSummaryCounts {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            val summary = readSummaryCountsInTransaction(db)
+            db.setTransactionSuccessful()
+            return summary
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun queryLatestHomeSessionAtOrBefore(wallMs: Long): HomeSessionRow? {
+        val db = readableDatabase
+        val cols = CollectorSchema.HOME_SESSIONS_COLUMNS.toTypedArray()
+        db.query(
+            CollectorSchema.TABLE_HOME_SESSIONS,
+            cols,
+            "entry_wall_ms <= ?",
+            arrayOf(wallMs.toString()),
+            null,
+            null,
+            "entry_wall_ms DESC, entry_elapsed_realtime_ms DESC, session_seq DESC",
+            "1"
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) readHomeSessionRow(cursor) else null
+        }
+    }
+
+    fun queryUsageEventsForContext(upToWallMs: Long): List<UsageEventRow> {
+        val db = readableDatabase
+        val cols = CollectorSchema.USAGE_EVENTS_COLUMNS.toTypedArray()
+        val result = ArrayList<UsageEventRow>()
+        db.query(
+            CollectorSchema.TABLE_USAGE_EVENTS,
+            cols,
+            "event_wall_ms <= ?",
+            arrayOf(upToWallMs.toString()),
+            null,
+            null,
+            "event_wall_ms ASC, import_batch_id ASC, original_order_index ASC, local_event_id ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(readUsageEventRow(cursor))
+            }
+        }
+        return result
+    }
+
+    fun queryCatalogueHistoryUpTo(catalogueSeq: Long): List<CatalogueHistoryRow> {
+        val db = readableDatabase
+        val cols = CollectorSchema.CATALOGUE_HISTORY_COLUMNS.toTypedArray()
+        val result = ArrayList<CatalogueHistoryRow>()
+        db.query(
+            CollectorSchema.TABLE_CATALOGUE_HISTORY,
+            cols,
+            "catalogue_seq <= ?",
+            arrayOf(catalogueSeq.toString()),
+            null,
+            null,
+            "catalogue_seq ASC, history_id ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(readCatalogueHistoryRow(cursor))
+            }
+        }
+        return result
+    }
+
+    /**
+     * Exports all five spec.md §7 CSV files from a single read-consistent snapshot
+     * executed on the single-writer executor after all previously queued writes complete.
+     *
+     * Closes each [Writer] returned by [writerProvider] after flushing.
+     * Fails loudly with [ExportParityException] on any DB-vs-CSV row-count or hash mismatch.
+     * Must be called off the UI thread.
+     */
+    fun exportAllCsv(writerProvider: (fileName: String) -> Writer): ExportSummary {
+        check(!closed.get()) { "CollectorStore is closed" }
+        val task = Callable { exportAllCsvInSnapshot(writerProvider) }
+        if (Thread.currentThread().id == writerThreadId.get()) {
+            return task.call()
+        }
+        val future = writerExecutor.submit(task)
+        return try {
+            future.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    private fun exportAllCsvInSnapshot(writerProvider: (fileName: String) -> Writer): ExportSummary {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            val expectedCounts = mapOf(
+                CollectorSchema.CSV_USAGE_EVENTS to countTable(db, CollectorSchema.TABLE_USAGE_EVENTS),
+                CollectorSchema.CSV_HOME_SESSIONS to countTable(db, CollectorSchema.TABLE_HOME_SESSIONS),
+                CollectorSchema.CSV_LAUNCH_EVENTS to countTable(db, CollectorSchema.TABLE_LAUNCH_EVENTS),
+                CollectorSchema.CSV_CATALOGUE_HISTORY to countTable(db, CollectorSchema.TABLE_CATALOGUE_HISTORY),
+                CollectorSchema.CSV_IMPORT_LOG to countTable(db, CollectorSchema.TABLE_IMPORT_LOG)
+            )
+
+            val results = ArrayList<ExportFileResult>(5)
+
+            results.add(
+                exportCursorTable(
+                    db = db,
+                    tableName = CollectorSchema.TABLE_USAGE_EVENTS,
+                    fileName = CollectorSchema.CSV_USAGE_EVENTS,
+                    columns = CollectorSchema.USAGE_EVENTS_COLUMNS,
+                    orderBy = "local_event_id ASC",
+                    expectedCount = expectedCounts.getValue(CollectorSchema.CSV_USAGE_EVENTS),
+                    writerProvider = writerProvider
+                ) { cursor -> CsvExporter.toUsageEventFields(readUsageEventRow(cursor)) }
+            )
+
+            results.add(
+                exportCursorTable(
+                    db = db,
+                    tableName = CollectorSchema.TABLE_HOME_SESSIONS,
+                    fileName = CollectorSchema.CSV_HOME_SESSIONS,
+                    columns = CollectorSchema.HOME_SESSIONS_COLUMNS,
+                    orderBy = "entry_wall_ms ASC, process_run_id ASC, session_seq ASC",
+                    expectedCount = expectedCounts.getValue(CollectorSchema.CSV_HOME_SESSIONS),
+                    writerProvider = writerProvider
+                ) { cursor -> CsvExporter.toHomeSessionFields(readHomeSessionRow(cursor)) }
+            )
+
+            results.add(
+                exportCursorTable(
+                    db = db,
+                    tableName = CollectorSchema.TABLE_LAUNCH_EVENTS,
+                    fileName = CollectorSchema.CSV_LAUNCH_EVENTS,
+                    columns = CollectorSchema.LAUNCH_EVENTS_COLUMNS,
+                    orderBy = "tap_wall_ms ASC, process_run_id ASC, selection_seq ASC",
+                    expectedCount = expectedCounts.getValue(CollectorSchema.CSV_LAUNCH_EVENTS),
+                    writerProvider = writerProvider
+                ) { cursor -> CsvExporter.toLaunchEventFields(readLaunchEventRow(cursor)) }
+            )
+
+            results.add(
+                exportCursorTable(
+                    db = db,
+                    tableName = CollectorSchema.TABLE_CATALOGUE_HISTORY,
+                    fileName = CollectorSchema.CSV_CATALOGUE_HISTORY,
+                    columns = CollectorSchema.CATALOGUE_HISTORY_COLUMNS,
+                    orderBy = "catalogue_seq ASC, history_id ASC",
+                    expectedCount = expectedCounts.getValue(CollectorSchema.CSV_CATALOGUE_HISTORY),
+                    writerProvider = writerProvider
+                ) { cursor -> CsvExporter.toCatalogueHistoryFields(readCatalogueHistoryRow(cursor)) }
+            )
+
+            results.add(
+                exportCursorTable(
+                    db = db,
+                    tableName = CollectorSchema.TABLE_IMPORT_LOG,
+                    fileName = CollectorSchema.CSV_IMPORT_LOG,
+                    columns = CollectorSchema.IMPORT_LOG_COLUMNS,
+                    orderBy = "attempt_wall_ms ASC, import_batch_id ASC",
+                    expectedCount = expectedCounts.getValue(CollectorSchema.CSV_IMPORT_LOG),
+                    writerProvider = writerProvider
+                ) { cursor -> CsvExporter.toImportLogFields(readImportLogRow(cursor)) }
+            )
+
+            val summary = CsvExporter.verifyExportParity(results, expectedCounts)
+            db.setTransactionSuccessful()
+            return summary
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun exportCursorTable(
+        db: SQLiteDatabase,
+        tableName: String,
+        fileName: String,
+        columns: List<String>,
+        orderBy: String,
+        expectedCount: Long,
+        writerProvider: (String) -> Writer,
+        rowMapper: (Cursor) -> List<String?>
+    ): ExportFileResult {
+        writerProvider(fileName).use { writer ->
+            db.query(tableName, columns.toTypedArray(), null, null, null, null, orderBy).use { cursor ->
+                return CsvExporter.writeTable(
+                    fileName = fileName,
+                    columns = columns,
+                    writer = writer,
+                    expectedRowCount = expectedCount
+                ) { emit ->
+                    while (cursor.moveToNext()) {
+                        emit(rowMapper(cursor))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Drains all previously submitted writes on the background executor.
+     * Returns `true` if drained before [timeoutMs], `false` on timeout/shutdown/interruption.
+     */
+    fun flush(timeoutMs: Long = DEFAULT_FLUSH_TIMEOUT_MS): Boolean {
+        if (Thread.currentThread().id == writerThreadId.get()) return true
+        return try {
+            val future = writerExecutor.submit {}
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        writerExecutor.shutdown()
+        try {
+            writerExecutor.awaitTermination(DEFAULT_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        super.close()
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal helpers
+    // -------------------------------------------------------------------------
+
+    private fun submitWrite(operation: String, action: () -> Unit): Boolean {
+        if (closed.get()) return false
+        return try {
+            writerExecutor.execute {
+                try {
+                    action()
+                } catch (_: RuntimeException) {
+                    writeErrorCount.incrementAndGet()
+                    onWriteError?.invoke(operation)
+                }
+            }
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
+    }
+
+    private fun readSummaryCountsInTransaction(db: SQLiteDatabase): CollectorSummaryCounts =
+        CollectorSummaryCounts(
+            usageEventsCount = countTable(db, CollectorSchema.TABLE_USAGE_EVENTS),
+            homeSessionsCount = countTable(db, CollectorSchema.TABLE_HOME_SESSIONS),
+            launchEventsCount = countTable(db, CollectorSchema.TABLE_LAUNCH_EVENTS),
+            catalogueHistoryCount = countTable(db, CollectorSchema.TABLE_CATALOGUE_HISTORY),
+            importLogCount = countTable(db, CollectorSchema.TABLE_IMPORT_LOG),
+            sessionGapCount = countTable(db, CollectorSchema.TABLE_SESSION_GAPS),
+            lastCatalogueSeq = getMetaLong(db, CollectorSchema.META_LAST_CATALOGUE_SEQ) ?: 0L,
+            schemaVersion = getMetaLong(db, CollectorSchema.META_SCHEMA_VERSION)?.toInt()
+                ?: CollectorSchema.SCHEMA_VERSION,
+            exportFormatVersion = getMetaString(db, CollectorSchema.META_EXPORT_FORMAT_VERSION)
+                ?: CollectorSchema.EXPORT_FORMAT_VERSION,
+            exclusionPolicyVersion = getMetaString(db, CollectorSchema.META_EXCLUSION_POLICY_VERSION)
+                ?: CollectorSchema.EXCLUSION_POLICY_VERSION,
+            writeErrorCount = writeErrorCount.get()
+        )
+
+    private fun countTable(db: SQLiteDatabase, tableName: String): Long {
+        db.rawQuery("SELECT COUNT(*) FROM $tableName", null).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+        }
+    }
+
+    private fun putMeta(db: SQLiteDatabase, key: String, value: String) {
+        val values = ContentValues().apply {
+            put("key", key)
+            put("value", value)
+        }
+        db.insertWithOnConflict(
+            CollectorSchema.TABLE_COLLECTOR_META,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    private fun getMetaString(db: SQLiteDatabase, key: String): String? = querySingleString(
+        db,
+        "SELECT value FROM ${CollectorSchema.TABLE_COLLECTOR_META} WHERE key = ?",
+        arrayOf(key)
+    )
+
+    private fun getMetaLong(db: SQLiteDatabase, key: String): Long? =
+        getMetaString(db, key)?.toLongOrNull()
+
+    private fun querySingleString(db: SQLiteDatabase, sql: String, args: Array<String>): String? {
+        db.rawQuery(sql, args).use { cursor ->
+            return if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
+    }
+
+    private fun mergeGapFlags(existing: String?, incoming: String): String {
+        val parts = LinkedHashSet<String>()
+        if (!existing.isNullOrBlank()) {
+            existing.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach(parts::add)
+        }
+        incoming.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach(parts::add)
+        return parts.joinToString(",")
+    }
+
+    private fun toSessionGapValues(row: SessionGapRow): ContentValues = ContentValues().apply {
+        put("process_run_id", row.processRunId)
+        putNullableString("session_id", row.sessionId)
+        put("wall_ms", row.wallMs)
+        put("elapsed_realtime_ms", row.elapsedRealtimeMs)
+        put("instance_id", row.instanceId)
+        put("reason", row.reason)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        putNullableInt("boot_count", row.bootCount)
+    }
+
+    private fun toUsageEventValues(row: UsageEventRow): ContentValues = ContentValues().apply {
+        put("import_batch_id", row.importBatchId)
+        put("original_order_index", row.originalOrderIndex)
+        put("event_wall_ms", row.eventWallMs)
+        putNullableLong("event_elapsed_realtime_ms", row.eventElapsedRealtimeMs)
+        put("event_type", row.eventType)
+        put("package_name", row.packageName)
+        putNullableString("class_name", row.className)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        put("dedup_key", row.dedupKey)
+    }
+
+    private fun toHomeSessionValues(row: HomeSessionRow): ContentValues = ContentValues().apply {
+        put("session_id", row.sessionId)
+        put("process_run_id", row.processRunId)
+        put("session_seq", row.sessionSeq)
+        put("entry_wall_ms", row.entryWallMs)
+        put("entry_elapsed_realtime_ms", row.entryElapsedRealtimeMs)
+        putNullableLong("exit_wall_ms", row.exitWallMs)
+        putNullableLong("exit_elapsed_realtime_ms", row.exitElapsedRealtimeMs)
+        putNullableString("termination_reason", row.terminationReason)
+        putNullableString("gap_flag", row.gapFlag)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        putNullableInt("boot_count", row.bootCount)
+        putNullableString("prev_app_id", row.prevAppId)
+        putNullableString("prev_app_package", row.prevAppPackage)
+        putNullableString("prev_app_class", row.prevAppClass)
+        putNullableLong("prev_app_event_wall_ms", row.prevAppEventWallMs)
+        putNullableLong("prev_app_age_ms", row.prevAppAgeMs)
+        putNullableString("context_status", row.contextStatus)
+        putNullableString("exclusion_policy_version", row.exclusionPolicyVersion)
+        putNullableLong("catalogue_seq", row.catalogueSeq)
+        put("entry_instance_id", row.entryInstanceId)
+        putNullableInt("exit_instance_id", row.exitInstanceId)
+    }
+
+    private fun toLaunchEventValues(row: LaunchEventRow): ContentValues = ContentValues().apply {
+        put("selection_id", row.selectionId)
+        put("process_run_id", row.processRunId)
+        put("selection_seq", row.selectionSeq)
+        putNullableString("session_id", row.sessionId)
+        put("tap_wall_ms", row.tapWallMs)
+        put("tap_elapsed_realtime_ms", row.tapElapsedRealtimeMs)
+        put("result_wall_ms", row.resultWallMs)
+        put("result_elapsed_realtime_ms", row.resultElapsedRealtimeMs)
+        put("app_id", row.appId)
+        put("package_name", row.packageName)
+        putNullableString("class_name", row.className)
+        putNullableLong("user_serial", CollectorSchema.normalizeUserSerial(row.userSerial))
+        put("launch_result", row.launchResult)
+        putNullableString("failure_category", row.failureCategory)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        putNullableInt("boot_count", row.bootCount)
+    }
+
+    private fun toCatalogueHistoryValues(row: CatalogueHistoryRow): ContentValues = ContentValues().apply {
+        put("catalogue_seq", row.catalogueSeq)
+        put("effective_wall_ms", row.effectiveWallMs)
+        put("effective_elapsed_realtime_ms", row.effectiveElapsedRealtimeMs)
+        put("change_type", row.changeType)
+        put("app_id", row.appId)
+        put("package_name", row.packageName)
+        put("class_name", row.className)
+        putNullableLong("user_serial", CollectorSchema.normalizeUserSerial(row.userSerial))
+        put("historical_label", row.historicalLabel)
+        putNullableInt("is_launchable", row.isLaunchable)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        putNullableInt("boot_count", row.bootCount)
+        putNullableString("gap_note", row.gapNote)
+    }
+
+    private fun toImportLogValues(row: ImportLogRow): ContentValues = ContentValues().apply {
+        put("import_batch_id", row.importBatchId)
+        put("query_start_wall_ms", row.queryStartWallMs)
+        put("query_end_wall_ms", row.queryEndWallMs)
+        put("attempt_wall_ms", row.attemptWallMs)
+        put("attempt_elapsed_realtime_ms", row.attemptElapsedRealtimeMs)
+        put("timezone_id", row.timezoneId)
+        put("utc_offset_ms", row.utcOffsetMs)
+        putNullableInt("boot_count", row.bootCount)
+        put("status", row.status)
+        putNullableString("failure_category", row.failureCategory)
+        put("raw_count", row.rawCount)
+        put("inserted_count", row.insertedCount)
+        put("deduplicated_count", row.deduplicatedCount)
+        putNullableString("gap_notes", row.gapNotes)
+    }
+
+    private fun readUsageEventRow(c: Cursor): UsageEventRow = UsageEventRow(
+        localEventId = c.getLongOrNull(0),
+        importBatchId = c.getString(1),
+        originalOrderIndex = c.getInt(2),
+        eventWallMs = c.getLong(3),
+        eventElapsedRealtimeMs = c.getLongOrNull(4),
+        eventType = c.getInt(5),
+        packageName = c.getString(6),
+        className = c.getStringOrNull(7),
+        timezoneId = c.getString(8),
+        utcOffsetMs = c.getInt(9),
+        dedupKey = c.getString(10)
+    )
+
+    private fun readHomeSessionRow(c: Cursor): HomeSessionRow = HomeSessionRow(
+        sessionId = c.getString(0),
+        processRunId = c.getString(1),
+        sessionSeq = c.getLong(2),
+        entryWallMs = c.getLong(3),
+        entryElapsedRealtimeMs = c.getLong(4),
+        exitWallMs = c.getLongOrNull(5),
+        exitElapsedRealtimeMs = c.getLongOrNull(6),
+        terminationReason = c.getStringOrNull(7),
+        gapFlag = c.getStringOrNull(8),
+        timezoneId = c.getString(9),
+        utcOffsetMs = c.getInt(10),
+        bootCount = c.getIntOrNull(11),
+        prevAppId = c.getStringOrNull(12),
+        prevAppPackage = c.getStringOrNull(13),
+        prevAppClass = c.getStringOrNull(14),
+        prevAppEventWallMs = c.getLongOrNull(15),
+        prevAppAgeMs = c.getLongOrNull(16),
+        contextStatus = c.getStringOrNull(17),
+        exclusionPolicyVersion = c.getStringOrNull(18),
+        catalogueSeq = c.getLongOrNull(19),
+        entryInstanceId = c.getInt(20),
+        exitInstanceId = c.getIntOrNull(21)
+    )
+
+    private fun readLaunchEventRow(c: Cursor): LaunchEventRow = LaunchEventRow(
+        selectionId = c.getString(0),
+        processRunId = c.getString(1),
+        selectionSeq = c.getLong(2),
+        sessionId = c.getStringOrNull(3),
+        tapWallMs = c.getLong(4),
+        tapElapsedRealtimeMs = c.getLong(5),
+        resultWallMs = c.getLong(6),
+        resultElapsedRealtimeMs = c.getLong(7),
+        appId = c.getString(8),
+        packageName = c.getString(9),
+        className = c.getStringOrNull(10),
+        userSerial = c.getLongOrNull(11),
+        launchResult = c.getString(12),
+        failureCategory = c.getStringOrNull(13),
+        timezoneId = c.getString(14),
+        utcOffsetMs = c.getInt(15),
+        bootCount = c.getIntOrNull(16)
+    )
+
+    private fun readCatalogueHistoryRow(c: Cursor): CatalogueHistoryRow = CatalogueHistoryRow(
+        historyId = c.getLongOrNull(0),
+        catalogueSeq = c.getLong(1),
+        effectiveWallMs = c.getLong(2),
+        effectiveElapsedRealtimeMs = c.getLong(3),
+        changeType = c.getString(4),
+        appId = c.getString(5),
+        packageName = c.getString(6),
+        className = c.getString(7),
+        userSerial = c.getLongOrNull(8),
+        historicalLabel = c.getString(9),
+        isLaunchable = c.getIntOrNull(10),
+        timezoneId = c.getString(11),
+        utcOffsetMs = c.getInt(12),
+        bootCount = c.getIntOrNull(13),
+        gapNote = c.getStringOrNull(14)
+    )
+
+    private fun readImportLogRow(c: Cursor): ImportLogRow = ImportLogRow(
+        importBatchId = c.getString(0),
+        queryStartWallMs = c.getLong(1),
+        queryEndWallMs = c.getLong(2),
+        attemptWallMs = c.getLong(3),
+        attemptElapsedRealtimeMs = c.getLong(4),
+        timezoneId = c.getString(5),
+        utcOffsetMs = c.getInt(6),
+        bootCount = c.getIntOrNull(7),
+        status = c.getString(8),
+        failureCategory = c.getStringOrNull(9),
+        rawCount = c.getInt(10),
+        insertedCount = c.getInt(11),
+        deduplicatedCount = c.getInt(12),
+        gapNotes = c.getStringOrNull(13)
+    )
+
+    private fun ContentValues.putNullableLong(key: String, value: Long?) {
+        if (value == null) putNull(key) else put(key, value)
+    }
+
+    private fun ContentValues.putNullableInt(key: String, value: Int?) {
+        if (value == null) putNull(key) else put(key, value)
+    }
+
+    private fun ContentValues.putNullableString(key: String, value: String?) {
+        if (value == null) putNull(key) else put(key, value)
+    }
+
+    private fun Cursor.getLongOrNull(index: Int): Long? = if (isNull(index)) null else getLong(index)
+
+    private fun Cursor.getIntOrNull(index: Int): Int? = if (isNull(index)) null else getInt(index)
+
+    private fun Cursor.getStringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
+
+    private companion object {
+        const val WRITER_THREAD_NAME = "reflect-collector-db"
+        const val DEFAULT_FLUSH_TIMEOUT_MS = 5_000L
+        const val DEFAULT_CLOSE_TIMEOUT_MS = 2_000L
+    }
+}
