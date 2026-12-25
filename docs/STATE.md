@@ -3,15 +3,15 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: **AWAITING_WORKER_HANDOFFS** at Gate A. Owner-dispatched external workers only. No Build 002 implementation or handoffs recorded.
-- Next permitted action: Owner dispatches wave 1. Codex resumes at Gate B on real handoffs or an explicit request to inspect completed branches.
+- Status: **AWAITING_WORKER_HANDOFFS** after Gate B review of all four wave 1 submissions. Agents 1, 2 and 4 need corrections. Agent 3 passed slice review and awaits integration in order. No merges.
+- Next permitted action: Owner returns the three corrections to the original workers on their existing branches with unchanged write scopes. Codex rechecks revised handoffs before integration. Wave 2 remains blocked.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
 
 ### Build 002 — coordination
 
 - Integration branch `main`. Authorization `9a69a85`, unchanged owner rules committed at `b365f82`. Common wave 1 baseline `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` contains all four contracts.
-- All four assigned in parallel, without cross-branch dependencies. Worktrees are separate checkouts, not permission boundaries. Only contract paths are writable.
+- Wave 1 corrections are independent. Continue from the reviewed tips below. Preserve history and record corrected evidence in each worker's own handoff. Only original wave 1 contract paths are writable.
 
 | Worker and deliverable | Task | Branch | Worktree |
 |---|---|---|---|
@@ -108,6 +108,16 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 - Owner requested manual Gate A orchestration. Inspected controls, Build 001 handoffs, Git log, status, worktrees and app sources. Compared with `741a3ba` using `git diff --name-only` on app and build paths, with no differences. Preserved the sole pending edit, the owner's AGENTS.md rules, unchanged. No unreviewed launcher implementation found.
 - Verified cached Corretto JDK 17.0.21.1, SDK 35 rev 2, Build Tools 34.0.0, Gradle 8.9 distribution, AGP 8.7.3 and Kotlin plugin 2.0.21 availability. System ADB 1.0.41. Prepared four non-overlapping contracts under `docs/build002/`. No code, build, test, device, verifier or collection activity.
 - Created four local branches and sibling worktrees at `b82b902` with `git worktree add -b`. Checked branch, HEAD and clean status in each, compared all controls and contracts with `cmp` and reviewed staged paths and diffs. All matched. No workers launched. Awaiting manual wave 1 handoffs.
+
+## 2026-12-25 — Build 002 wave 1 branch review
+
+- Owner requested review of all four implementations. Checked each two-commit chain against `b82b902` with `git log --name-only`, `git diff --check` and source/task review. All clean, in scope and contracts unchanged. No control, permission, configuration or dependency changes on worker branches. No merged build, candidate, device checks or collection.
+- **Return 1** (`f2fc0f0 → 7f416ca`). HomeSession.kt:56–96 admits creation before visibility and exits only on lock. Home → Settings → Home without lock reuses the old session. Lock returns a null exit ID logged by ProbeLog.kt:111. Require visible Home evidence, departure/return handling distinct from recreation and interruptions, correlated exits, gap diagnostics and safe association. Test actual transitions, IDs, timestamps and no-selection visits. Correct T6–T8 expectations and rerun the committed Kotlin checks. Separate the earlier Java harness claim from these results.
+- **Return 2** (`34da27a → 12f2291`). LauncherScreen.kt:119–132, 302–309, 365–367 rejects outdated loads but previous rows remain clickable during a newer refresh. Prevent stale activations without losing Settings recovery. Check a delayed refresh, obsolete clicks, latest-row delivery and teardown. Full list rebinding cost remains a C12 observation.
+- **Hold 3 for ordered integration** (`6d7c547 → 4bb3b58`). Explicit selection, exact target forwarding, paired request outcomes and unknown session handling match the wave 1 contract. Android behavior awaits wiring and device review.
+- **Return 4** (`107719a → 11be306`). TASK.md:371 falsely reports no PID on transport errors. Require confirmed remote completion, mark errors inconclusive and keep stock restoration first. Reconcile millisecond ties vs event order (65, 311), fix reboot link (192 → C12-20), include actual manifest inspection for services/queries (235–243), and distinguish default Home from foreground visibility (326). Repeat syntax and coverage checks. No device execution.
+- Ran `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` in 1–3 using the recorded cache. All succeeded, zero lint errors and 6/14/6 warnings respectively. No XML test reports, Agent 2 NO-SOURCE. Used cached JDK 17 with `cpbase=app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$stdlib` where stdlib is the cached Kotlin 2.0.21 jar.
+- `"$JAVA_HOME/bin/java" -cp "$cpbase" com.reflect.launcher.HomeSessionChecksKt` exited 1 (36 passed, 5 failed in T6–T8). `"$JAVA_HOME/bin/java" -cp "$cpbase:$ANDROID_HOME/platforms/android-35/android.jar" app/build/tmp/agent2-check/Check.java` passed the existing untracked sorting/text checks. `"$JAVA_HOME/bin/java" -cp "$cpbase" com.reflect.launcher.SelectionChecksKt` passed 10 checks. Agent 4's 12 shell blocks passed `bash -n` individually. Counted 12 findings, 34 paper cases and 20 pending C12 scenarios.
 
 ## Append future entries
 
