@@ -37,4 +37,53 @@ Before each local commit stage only assigned files, inspect `git diff --cached -
 
 ## Progress
 
-Assigned. No worker results recorded.
+Status: ready for integration.
+
+Changes:
+- `app/src/main/java/com/reflect/launcher/HomeSession.kt` — new: pure-Kotlin in-memory
+  Home session state machine (no Android imports, JVM-testable). Starts a Home
+  opportunity on visible+interactive+unlocked Home evidence; ends on lock
+  (deviceLocked/keyguardLocked). Repeated Home, focus changes, SCREEN_ON/OFF,
+  USER_PRESENT, recreation and callback bursts do not split visits. Unknown
+  readings never fabricate boundaries.
+- `app/src/main/java/com/reflect/launcher/ProbeLog.kt` — modified: preserves
+  constructor and all methods; adds read-only `currentSessionId: Long?`; feeds one
+  `HomeSession.Observation` per `record()` call; emits `event=homeEntry` /
+  `event=homeExit` ReflectHome diagnostics with `sessionId`, `pid`, `wallMs`,
+  `elapsedRealtimeMs` and fixed exit reason. Raw log line format unchanged.
+- `app/src/test/java/com/reflect/launcher/HomeSessionChecks.kt` — new: 40 synthetic
+  JVM checks covering entry/exit transitions, session IDs, focus/screen/
+  USER_PRESENT non-splitting, recreation survival, lock exit, unknown-state
+  handling and no-selection exits.
+- `docs/build002/agent1/TASK.md` — this progress record.
+
+Baseline: `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` (direct child of rules commit
+`b365f82` adding the four wave 1 contracts).
+
+Implementation commit: `f2fc0f0ad98380840eaec11a934831d69e0806df`.
+
+Commands and actual results:
+- `export CACHE="$HOME/.cache/reflect-build001" && export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"`
+- `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` — BUILD SUCCESSFUL (49 tasks, 11 executed, 38 up-to-date). Main + test Kotlin compilation passed. `:app:testDebugUnitTest` compiled test sources but discovered no tests (no JUnit dependency in this wave). `:app:lintDebug` passed with 0 errors; only 2 pre-existing warnings in AndroidManifest.xml (UnusedAttribute on enableOnBackInvokedCallback, DataExtractionRules on allowBackup), none from new code.
+- Standalone synthetic JVM checks: compiled `HomeSession.kt` + `HomeSessionChecks.kt` with kotlinc failed (Kotlin 1.9.23 does not parse Java 25.0.5). Fallback: ran a Java test harness against Gradle-compiled classes with javac 17 / java 17 from the cached JDK. All 40 checks PASSED (T1–T20 covering entry, exit, focus, screen, USER_PRESENT, recreation, unknown state, distinct IDs, no-selection exit). Reproducible command:
+  `javac -cp <kotlin-stdlib>:<gradle-classes> -d /tmp/kilo/reflect-checks /tmp/kilo/reflect-checks/HomeSessionChecks.java && java -cp <kotlin-stdlib>:<gradle-classes>:/tmp/kilo/reflect-checks HomeSessionChecks`
+
+Unrun checks:
+- Physical C12 device checks (T01–T14) — pending owner; no device access in this wave.
+- Receiver lifecycle and API 30/35 compatibility verified by inspection and compilation (no runtime device evidence).
+
+Assumptions:
+- Session boundary is conservative: entry on Home foreground + interactive +
+  unlocked; exit on lock only. No departure-on-onStop (recreation-unsafe), no
+  time thresholds, no focus-based splits. Matches recorded C12 observations and
+  spec §4.
+- `currentSessionId` is read on the main thread only (Agent 3 reads it
+  synchronously at click in a later wave).
+- IDs restart per process; never evidence of continuity across process loss.
+
+Blockers: none.
+
+Handoff notes: Ready for integration. Agent 3 (tap/launch wiring) reads
+`ProbeLog.currentSessionId` synchronously at click. No cross-branch dependencies
+in wave 1. No shared-control edits. No production code in docs. Worktree intact;
+no merge, push or stage change.
