@@ -80,4 +80,45 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
 
 ## Progress
 
-Status: assigned (Wave 1 — awaiting owner dispatch).
+- Status: **ready for integration** (Wave 1).
+- Branch: `reflect/build003/agent3`
+- Baseline SHA: `547fd68a708bc507f0e15a0419713e1d09c53b51`
+- Implementation + checks commit: `4576202ee5ed5d8ee37427cba8d1a6a83a3497cc`
+- Added files (strictly within writable scope; zero edits to existing Build 002 files, manifest, Gradle, UI, or sibling contracts):
+  - `app/src/main/java/com/reflect/launcher/UsageImportLogic.kt` (564 lines, pure Kotlin, zero Android imports): Schema v1 row shapes (`RawUsageEvent`, `UsageEventRecord` enforcing strictly `null` `eventElapsedRealtimeMs`, `ImportLogRecord` with `withPersistenceCounts`, `UsageImportResult`, `ExclusionPolicy`, `PreviousAppContext`); overlapping-window-safe `dedupKey` (`"$eventWallMs|$eventType|$packageName|${className.orEmpty()}|$sameTupleOrdinal"`); gap/clock-jump/reboot/boundary-overlap/timezone-basis notes; and `ACTIVITY_RESUMED` (1) previous-app context resolver preserving prior real app across lock/unlock/screen events, excluding only verified Build 001/002 IDs by default (`com.reflect.launcher`, `com.oppo.launcher/.Launcher`, matching both `.Launcher` and `com.oppo.launcher.Launcher` forms) with configurable injection for unverified targets (`["stockRecents", "systemUI", "permissionDialogs"]`), never substituting Home, and never leaking future events.
+  - `app/src/main/java/com/reflect/launcher/UsageImporter.kt` (236 lines, Android adapter): `hasUsageAccess` via `AppOpsManager.unsafeCheckOpNoThrow` (handling `MODE_DEFAULT` via `checkCallingOrSelfPermission`), `createUsageAccessSettingsIntent` (`Settings.ACTION_USAGE_ACCESS_SETTINGS` with caller fallback documentation), and off-UI-thread `importRange` wrapping `UsageStatsManager.queryEvents` with `applicationContext` only, no retained `Activity`, no background polling/services, and zero Logcat logging of packages, events, or raw exception messages.
+  - `app/src/test/java/com/reflect/launcher/UsageImportChecks.kt` (383 lines, dependency-free pure-Kotlin `main()`): covers overlapping dedup keys, same-ms ordinals, boundary split caveat, `withPersistenceCounts` invariant, strict `null` `eventElapsedRealtimeMs` enforcement, order-tie preservation, unqueried gaps, non-monotonic/backward clock jumps, `DEVICE_SHUTDOWN`/`DEVICE_STARTUP` reboot notes, denied/pending access, verified exclusions (short + full class forms), lock/unlock persistence, future-event isolation, `noPriorRealApp`, negative-delta/in-stream/explicit `clockJump`, and configurable injection of verified Recents/SystemUI/permission-dialog exclusions.
+
+### Commands and actual results
+
+- Offline Gradle build, unit-test compile, and lint (after initial test run caught and fixed a double-dot typo in `matchesComponentExclusion` at `UsageImportLogic.kt:206`):
+  ```sh
+  export CACHE="$HOME/.cache/reflect-build001"
+  export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+  ./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+  ```
+  Outcome: `BUILD SUCCESSFUL in 2m 20s` (45 actionable tasks: 12 executed, 33 up-to-date). Gradle printed `WARNING: platform-tools package is not installed.` (pre-existing SDK cache condition). `app/build/reports/lint-results-debug.txt`: `0 errors, 12 warnings` (all pre-existing in `AndroidManifest.xml` and `LauncherScreen.kt`; zero warnings in new Wave 1 files).
+- Standalone pure-Kotlin checks on JDK 17 (note `:app:testDebugUnitTest` executes 0 JUnit tests because JUnit is absent):
+  ```sh
+  STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+  "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.UsageImportChecksKt
+  ```
+  Outcome: first run exited `1` at `UsageImportChecks.kt:224` (double-dot bug in `matchesComponentExclusion`); fixed in `UsageImportLogic.kt:206` and re-ran full Gradle build + checks; second run exited `0` with `UsageImportChecks: PASS`.
+- Static checks: `grep -n '^import ' app/src/main/java/com/reflect/launcher/UsageImportLogic.kt` returned none; `grep` for `android.util.Log`, `Log.`, `println`, `WorkManager`, `JobScheduler`, `AlarmManager`, and `Service` across both production files returned only the KDoc note in `UsageImporter.kt:28`.
+
+### Unrun checks
+
+- Android runtime execution of `UsageImporter` (`UsageStatsManager.queryEvents`, `AppOpsManager.unsafeCheckOpNoThrow`, `ACTION_USAGE_ACCESS_SETTINGS` resolution) on API 30 / Realme UI (no ADB/device/emulator access in Wave 1).
+- Gradle `:app:testDebugUnitTest` (not run; repository has no JUnit dependency so it executes 0 tests).
+- SQLite persistence round-trip with Agent 2 `CollectorStore` and Wave 2 UI/executor wiring.
+- Build 003/004 C12 verification of Realme UI `UsageEvents` retention window and exact Recents, SystemUI, and permission-dialog component IDs.
+
+### Wave 2 handoff notes & provisional assumptions
+
+- **Exact Wave 2 manifest permission line** (not edited in Wave 1):
+  `<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />`
+- Wave 2 must call `UsageImporter.importRange(...)` off the UI thread (it enforces `Looper.myLooper() != Looper.getMainLooper()` when a main looper is present), persist rows via `CollectorStore`, and update `importLog` with actual SQLite counts via `ImportLogRecord.withPersistenceCounts(insertedCount, deduplicatedCount)` (Wave 1 leaves `insertedCount = 0`, `deduplicatedCount = 0` on unpersisted results rather than fabricating persistence evidence).
+- When `ExclusionPolicy.unverifiedExclusionTargets` is non-empty and an eligible candidate is found, `resolvePreviousAppContext` returns `contextStatus = "resolved"` with `hasUnverifiedExclusions = true` (preserving all `prevApp*` fields cleanly while flagging auditability).
+- An event with `eventWallMs > homeEntryWallMs` that precedes (by `(batchOrder, originalOrderIndex)`) an event with `eventWallMs <= homeEntryWallMs` flags `clockJump` (`prevAppAgeMs = null`); strictly later-ordered future events are ignored without triggering `clockJump` to prevent future leakage.
+- `timezoneId` / `utcOffsetMs` represent import-time observation only (`UsageEvents` stores UTC epoch ms), and `userSerial` is always `null` (`UsageEvents` does not carry `UserHandle` / profile serial).
+- Blockers: none for Wave 1 integration. Pending Wave 2 wiring and Build 003/004 C12 device validation before collection.
