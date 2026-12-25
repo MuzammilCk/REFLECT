@@ -178,4 +178,37 @@ Note: `CollectorIntegrationChecksKt` will be updated in Wave 3B to call `verifyW
 
 ### Wave 3A Progress
 
-Status: assigned (Wave 3A — awaiting owner dispatch).
+- Status: **ready for integration** (Build 003 Correction Wave 3A).
+- Branch: `reflect/build003/agent2-w3`
+- Baseline commit (verified clean initial `HEAD`): `09611ca2e0e502177a3811692a471912b1a54b99`
+- Implementation + checks commit: `ff9b866d34c566d19cd6f28cb1b265af77809aa2`
+- Modified files:
+  - `app/src/main/java/com/reflect/launcher/CsvExporter.kt` (`V08`: extended `ExportFileResult` with `readBackVerified = false`, `actualRowCount: Long? = null`, `actualSha256Hex: String? = null`; added pure-Kotlin streaming `parseRfc4180RecordCount(InputStream)` returning total RFC-4180 record count and `verifyWrittenStream(expected, readStream)` + 3-arg overload with `expectedColumns` computing byte-exact SHA-256 and header-excluded data record count in one pass with strict UTF-8 decoding, rejecting empty/truncated/invalid-UTF-8/header-mismatch/column-count-mismatch/count-mismatch/hash-mismatch/all-zero-digest and non-leaking stream-open errors; hardened `verifyExportParity` to require `readBackVerified == true`, non-null matching `actualRowCount`, and non-null non-zero matching `actualSha256Hex`; zero Android imports)
+  - `app/src/main/java/com/reflect/launcher/CollectorStore.kt` (`V08`: added `exportAllCsvVerified(writerProvider, readBackProvider)` running write + close + `CsvExporter.verifyWrittenStream` + `CsvExporter.verifyExportParity` inside the single-writer snapshot transaction via `submitSync`; kept `exportAllCsv(writerProvider)` compiling for Wave 3A, delegating to unverified snapshot path that fails loudly in `verifyExportParity`. `V09`: added `submitSync` helper and routed `insertUsageImportBatch`, `updateSessionContext`, `exportAllCsv`, and `exportAllCsvVerified` through `writerExecutor` when off `writerThreadId` with safe direct execution when already on `writerThreadId`. `V05`: added `queryAllUsageEventsForContext()` with no `WHERE event_wall_ms <= ?` filter ordered `import_batch_id ASC, original_order_index ASC, local_event_id ASC`; kept legacy `queryUsageEventsForContext(upToWallMs)` compiling. `V04`: added `queryLastCompletedImportEnd()` (`status = 'success' AND query_end_wall_ms > 0`) and `hasSuccessfulOrPartialImport()` (`status IN ('success', 'partial') LIMIT 1`). `V01` & `V07`: added `querySessionsForContextReconciliation()`, transactional writer-thread `updateSessionContext(...)` preserving existing gap flags via `mergeGapFlags` and updating `catalogue_seq` only when non-null (`>= 1L`), and `queryCatalogueHistoryAll()` ordered `catalogue_seq ASC, history_id ASC`)
+  - `app/src/test/java/com/reflect/launcher/CollectorStorageChecks.kt` (updated `checkNullDisciplineAcrossAllExports` and `checkParityFailureDetectionAndInvariants` to pass read-back verified results and reject unverified/missing/mismatched actual fields; added `checkV08ReadBackVerificationAndRfc4180StreamingParser` covering valid RFC-4180 CSV with embedded CRLF/LF/CR/commas/doubled quotes/Unicode/emoji/NULLs vs quoted `""`, header-only 0-row stream, empty discarded stream, fabricated 64-zero digest in both `verifyWrittenStream` and `verifyExportParity`, single-byte data corruption, invalid UTF-8 byte, truncated stream missing trailing CRLF, header mismatch, count mismatch, non-leaking stream open `IOException`, and malformed RFC-4180 streams; zero Android imports)
+- Commands run and actual results (using `CACHE="$HOME/.cache/reflect-build001"`, `JAVA_HOME="$CACHE/jdk"`, `ANDROID_HOME="$CACHE/sdk"`, `GRADLE_USER_HOME="$CACHE/gradle-home"`):
+  - Pure-Kotlin import check (`grep -n '^import android\.' CsvExporter.kt CollectorStorageChecks.kt CollectorSchema.kt`): `NO_ANDROID_IMPORTS`.
+  - First run of `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug` exited 1 (`:app:compileDebugKotlin` succeeded; `:app:compileDebugUnitTestKotlin` failed because trailing lambda bound to default 3rd parameter `expectedColumns` on `verifyWrittenStream`). Fixed by replacing the defaulted 3-arg method with a 2-arg `verifyWrittenStream(expected, readStream)` delegating to a 3-arg `verifyWrittenStream(expected, expectedColumns, readStream)`.
+  - Second run:
+    ```sh
+    ./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+    ```
+    Result: `BUILD SUCCESSFUL in 1m 40s` (27 actionable tasks: 11 executed, 16 up-to-date). Pre-existing Gradle notice: `WARNING: platform-tools package is not installed.`
+  - Lint report `app/build/reports/lint-results-debug.txt`: `0 errors, 12 warnings` (all 12 pre-existing in `AndroidManifest.xml` and `LauncherScreen.kt`; 0 errors and 0 warnings in modified files).
+  - Pure-Kotlin JVM checks:
+    ```sh
+    STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+    "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorStorageChecksKt
+    ```
+    Result: `CollectorStorageChecks: PASS (8 checks)`.
+  - Implementation staged diff checks: `git diff --cached --name-only` listed only the 3 assigned source/test files; `git diff --cached --check` exited 0.
+- Unrun checks:
+  - `:app:assembleDebug` intentionally NOT run (preserves candidate APK until Wave 3B).
+  - `CollectorIntegrationChecksKt` intentionally NOT modified or run (Wave 3B updates it to call `verifyWrittenStream`; running it before Wave 3B would fail the hardened `verifyExportParity`).
+  - `SQLiteOpenHelper` Android runtime behavior for new store queries/transactions (`insertUsageImportBatch` via `submitSync`, `queryAllUsageEventsForContext`, `queryLastCompletedImportEnd`, `hasSuccessfulOrPartialImport`, `querySessionsForContextReconciliation`, `updateSessionContext`, `queryCatalogueHistoryAll`, `exportAllCsvVerified` over SAF streams) awaits Wave 3B wiring and physical C12 validation.
+  - Zero device/ADB, emulator, network, or collection actions executed.
+- Notes for Wave 3B:
+  - `CollectorStore.exportAllCsv(writerProvider)` stays compiling for Wave 3A only and now throws `ExportParityException` at runtime because no read-back stream is supplied; Wave 3B must switch `CollectorCoordinator.kt` to `exportAllCsvVerified(writerProvider, readBackProvider)`.
+  - `CsvExporter.parseRfc4180RecordCount(utf8Stream)` returns the **total** RFC-4180 record count (including header row if present; `0L` for empty stream); `verifyWrittenStream` sets `actualRowCount = totalRecords - 1L` (header-excluded data row count).
+  - `CsvExporter.verifyWrittenStream` closes the stream returned by `readStream`; `parseRfc4180RecordCount` leaves caller stream lifecycle to the caller.
+- Blockers: none for Wave 3A integration. No manifest, Gradle, dependency, or other-worker file changes.
