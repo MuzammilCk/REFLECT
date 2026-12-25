@@ -14,4 +14,9 @@ Emit every §2 field on every line under ReflectHome at INFO, including event=..
 
 ## Progress
 
-In progress from dc3aa26895ae600ca3321db055c7795b2280b12c. Checks and handoff pending.
+Ready for integration. Base `dc3aa26895ae600ca3321db055c7795b2280b12c`, implementation `c798c5d7b386382bc16eabb2c7ccc4b465380039`. No worker blockers.
+
+- ProbeLog emits one INFO snapshot per record. Pair process-local instanceId with PID. Boolean callback arguments use value. A failed or unavailable state read yields unknown. Registration and cleanup exceptions emit fixed diagnostic events.
+- Keep registration across pause and stop. Broadcast visibility is unavailable before successful registration, after unregistration, while the process is dead and during any gap in recreation. Delivery can be delayed or missed and Logcat can lose records.
+- Ran `python3 -` source assertions on tag, all nine keys, three-action filter and dispatch, action-only intent access, registration guards and cleanup. Passed. Reviewed both receiver branches (API 33+ non-exported flag, older system-only action filter) and snapshot failure paths. `git diff --cached --check` passed and staged diffs inspected with `git diff --cached`.
+- Static checks only. Codex to wire callbacks and run integrated Gradle checks. Device behavior, log contents and recovery still require supervised C12 checks.
