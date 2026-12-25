@@ -178,4 +178,79 @@ Verify zero lint errors, zero new unapproved permissions, zero services/static r
 
 ### Wave 2 Progress
 
-Status: assigned (Wave 2 — awaiting owner dispatch).
+Status: **ready for integration** (Wave 2).
+
+#### Baseline and implementation commit
+
+- Baseline HEAD verified before editing: `11d903cc89c6e797ef5e6ffa2cb82af27fb65363` on branch `reflect/build003/agent1-w2` (clean status).
+- Implementation + checks commit: `b11ddc43f8b857f36ab4c14245d7ceb15ddc07ec` (9 files: `UsageImportLogic.kt`, `UsageImportChecks.kt`, `CatalogueTracker.kt`, `AppLaunch.kt`, `CollectorCoordinator.kt` (new), `HomeActivity.kt`, `LauncherScreen.kt`, `AndroidManifest.xml`, `app/build.gradle.kts`).
+
+#### Changes
+
+- `UsageImportLogic.kt`: `inStreamClockJump` is now checked separately per `importBatchId` (ordered by batch order then original order within each batch). Overlapping batches or SQLite rows with `batchOrder == null` no longer combine into a false clock jump. Genuine within-batch backward jumps are still detected.
+- `UsageImportChecks.kt`: added `checkOverlappingBatchClockJumpScope` covering two overlapping `batchOrder = null` batches (resolves as `resolved`, not `clockJump`) and a within-batch backward jump (still `clockJump`).
+- `CatalogueTracker.kt`: guarded `info.componentName` with `try/catch(RuntimeException)`; added optional `storageSerializer` used by the coordinator so baseline load, diff and batch append run serialized through the store writer.
+- `AppLaunch.kt`: added `processRunId` (default `ProbeLog.processRunId`) and `onLaunchPersisted`; `select` accepts optional `sessionKey`. Emits Schema v1 `LaunchEventRow` (`selection_id = "$processRunId:$selectionSeq"`, nullable `session_id` for orphan taps, `app_id = "$pkg/$cls@u$serial|@u_unknown"`, `launch_result` requested/failed, `failure_category`, `timezone_id`, `utc_offset_ms`, nullable `boot_count`). Diagnostic `result=requested` wording unchanged; no labels/inventory/exception text logged.
+- `CollectorCoordinator.kt` (new): process/application-scoped singleton holding `applicationContext`, `CollectorStore` and `CatalogueTracker`, with one background daemon executor (`reflect-collector`). Boundary callbacks from `ProbeLog` only enqueue tasks. Entry task flushes/reads summary, resolves previous-app context off the UI thread (usage access, import availability, catalogue sequence) and inserts `home_sessions`; Exit updates exit fields/termination reason/gap flags; Gap inserts `session_gaps`. Launch events persist off the UI thread. Catalogue scan results append through the store with baseline/append serialized via `storageSerializer` (`synchronized` + `store.flush`). On-demand `importUsageNow` uses `UsageImporter.importRange` (last successful `query_end_wall_ms` or 24h first window, `previousQueryEndWallMs` passed) and `CollectorStore.insertUsageImportBatch` recording actual SQLite raw/inserted/deduplicated counts, converting `Int? -> Long? -> Int?` safely. On-demand `exportAllCsvToTree` creates a timestamped `reflect-export-<wallMs>` SAF subfolder (fallback prefixed filenames) via `DocumentsContract` + UTF-8 `OutputStreamWriter` and `CollectorStore.exportAllCsv`. Non-sensitive status snapshot/format text only (counts, versions, permission state, last import/export result); zero polling/services/scheduling/network/Logcat dumps; no Activity retention.
+- `HomeActivity.kt`: wires coordinator, `ProbeLog.onBoundaryEvent`, `AppLaunch` (passing `currentSessionId` and `currentSessionKey`), catalogue start/stop in `onStart`/`onStop`, SAF `ACTION_OPEN_DOCUMENT_TREE` via `startActivityForResult`/`onActivityResult`, and the three collector actions with status refresh. All nine callbacks, dynamic receiver, `singleTask` Home, Back consumption and recovery preserved. `onDestroy` does not close the processor await termination.
+- `LauncherScreen.kt`: added `"Usage access settings"`, `"Import usage events"`, `"Export CSVs"` and one non-sensitive status line below recovery controls and above the list; alphabetical list logic unchanged. Updated the L2 wording to state `<queries>` declares `MAIN`+`LAUNCHER` without `QUERY_ALL_PACKAGES` and only optional user-granted Usage access is declared.
+- `AndroidManifest.xml`: added only `<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />` (with `xmlns:tools` + `tools:ignore="ProtectedPermissions"` because lint flagged `ProtectedPermissions` as an error; no other permission attributes), label `REFLECT Data Collector`, kept `<queries>` outside `<application>`, `allowBackup="false"`, `enableOnBackInvokedCallback="false"`, exported `singleTask` Home, zero services/static receivers, final newline restored (L3).
+- `app/build.gradle.kts`: bumped only `versionCode = 3` and `versionName = "003"`; zero new dependencies.
+
+#### Commands and actual results
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+# First run: lintDebug FAILED (1 error: ProtectedPermissions on PACKAGE_USAGE_STATS); fixed with tools:ignore.
+# Final run: BUILD SUCCESSFUL (45 actionable tasks; exit 0)
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt LauncherScreenChecksKt SelectionChecksKt CollectorStorageChecksKt UsageImportChecksKt CatalogueChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+# HomeSessionChecks: PASS (exit 0)
+# LauncherScreenChecks: PASS (exit 0)
+# SelectionChecks: PASS (10 checks, exit 0)
+# CollectorStorageChecks: PASS (7 checks, exit 0)
+# UsageImportChecks: PASS (exit 0)
+# CatalogueChecks: PASS (7 checks, exit 0)
+APK="app/build/outputs/apk/debug/app-debug.apk"
+sha256sum "$APK"
+# 74fd1bb2438bef7249743638f8a2477335f77e8505abc60abb1dd50013c1fcd0  app/build/outputs/apk/debug/app-debug.apk
+"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+# Verifies; v2 true; v1/v3/v3.1/v4 false; 1 signer
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "$APK"
+# uses-permission: name='android.permission.PACKAGE_USAGE_STATS' (only)
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
+# package: com.reflect.launcher versionCode=3 versionName=003 minSdk 30 targetSdk 35
+# application: label='REFLECT Data Collector'
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
+# one uses-permission PACKAGE_USAGE_STATS; queries MAIN+LAUNCHER outside application;
+# allowBackup=false; one exported singleTask HomeActivity with enableOnBackInvokedCallback=false;
+# zero services, static receivers or providers.
+```
+
+- Lint: 0 errors, 12 warnings (3 manifest warnings in pre-existing categories `UnusedAttribute`/`DataExtractionRules`/`MissingApplicationIcon`; 9 `SetTextI18n` warnings on existing English UI literals in `LauncherScreen.kt`; no new warning categories).
+- `:app:testDebugUnitTest` executes 0 JUnit tests (no JUnit dependency in the offline cache); standalone JVM suites are the executed test evidence above.
+- Stage/commit checks: `git diff --cached --name-only` showed only the 9 implementation/check paths above; `git diff --cached --check` clean; privacy scan found no raw traces, device identifiers, personal data or paths.
+
+#### Unrun checks
+
+- No physical C12 / ADB / Logcat verification. Usage access grant flow, `UsageStatsManager.queryEvents` retention window, SAF tree picker/document creation, catalogue callback timing on Realme UI, and real `onStart`/`onStop`/`onDestroy` persistence ordering are unverified on device.
+- `CollectorCoordinator` and the Android wiring (`HomeActivity`, `AppLaunch`, `CatalogueTracker` Android calls, SAF export) are compile-checked only; no standalone JVM/Android runtime tests exist for these Android classes (same gap as F7).
+- `:app:testDebugUnitTest` ran 0 JUnit tests.
+
+#### Assumptions and provisional decisions
+
+- Entry context resolution treats `import_log` having any row as import-available; if no rows exist the context is `pendingImport` (off-UI-thread read via `querySummaryCounts`). Failed-only imports still mark import-available; permission state then yields `missingUsageAccess`.
+- First import uses a 24h window ending now; later imports start at the last `success`/`partial` `query_end_wall_ms`. A backward wall-clock jump passes the invalid range through to `UsageImporter` and records it as a failed import rather than clamping.
+- In-session gap flags are persisted on `home_sessions.gap_flag` at Exit from the accumulated `Exit.gapFlags`; `session_gaps` receives each Gap row (with `session_id = sessionKey` when attached, null for `staleInstance`).
+- Catalogue synchronization serializes baseline read + diff + append with `synchronized(catalogueLock)` and `CollectorStore.flush()` before/after; this assumes the store's single writer is the only other DB writer. Imports write synchronously on the coordinator executor (off UI thread) and could contend with a queued catalogue write at the SQLite layer only.
+- SAF export falls back to prefixed filenames in the chosen tree document if subfolder creation returns null/throws.
+
+#### Blockers and handoff notes
+
+- No blockers. All writable paths are within the assigned scope; `HomeSession.kt`, `ProbeLog.kt`, `SessionEvents.kt`, `Selection.kt`, `UsageImporter.kt`, `CollectorStore.kt`, `CatalogueTracker.kt` dependencies and tests other than `UsageImportChecks.kt` were left untouched.
+- Handoff: worktree left intact; no merge, push or stage changes. Final `git status --short --branch` after this progress commit recorded in the handoff response.
