@@ -41,4 +41,34 @@ Before each local commit stage only assigned files, inspect `git diff --cached -
 
 ## Progress
 
-Assigned. No worker results recorded.
+- Status: **ready for integration** (wave 1 only; wave 2 remains blocked).
+- Branch: `reflect/build002/agent3`
+- Starting/base commit: `b82b9021b19cef07cfba856c8c5e9cad0620a5bf`
+- Implementation commit: `6d7c547b13d67e3bf4b2234a95108575835ca0eb`
+- Handoff commit: this separate commit recording progress (not self-referenced).
+
+### Changes
+- Added `app/src/main/java/com/reflect/launcher/Selection.kt` (pure Kotlin, no Android imports): fixed failure categories (`targetNotFound`, `accessDenied`, `invalidTarget`, `serviceUnavailable`, `requestFailed`), `LaunchRequestResult` (`Requested` vs `Failed`), `LaunchTarget`, `SelectionRecord` formatter, `SelectionClock`, `SelectionDispatcher`, and `sanitizeLogToken`. Emits one `appTap` before invoking the launch request and exactly one paired `launchResult` after return or caught `RuntimeException`, with no retries, timers, deduplication or assumptions about rendered Activities.
+- Added `app/src/main/java/com/reflect/launcher/AppLaunch.kt`: `internal class AppLaunch(activity: Activity)` holding only a `WeakReference<Activity>` with main-thread `fun select(component: ComponentName, user: UserHandle, sessionId: Long?)`. Reads `UserManager.getSerialNumberForUser(user)` (negative or unavailable mapped to `unknown`), forwards the exact `ComponentName` and `UserHandle` to `LauncherApps.startMainActivity(component, user, null, null)`, logs INFO `ReflectHome` records, and shows a short non-blocking `Toast` on failure without crashing Home or blocking recovery. Uses a process-wide `AtomicLong` counter (`lastSelectionId`) so IDs do not collide across Activity recreations within one process.
+- Added `app/src/test/java/com/reflect/launcher/SelectionChecks.kt`: dependency-free JVM checks (`runSelectionChecks()` / `main()`) covering ordering, exact call and pair counts, target/ID preservation, no unsolicited emissions, separate rapid activations, process-wide ID uniqueness across recreated dispatchers, `null` and `0` `sessionId`, `userSerial` (`0`, positive, `null`, negative), all five failure categories without retry, exception-message suppression, recovery after failures, token sanitization, and missing-outcome fallback.
+
+### Diagnostic fields and failure behavior
+- Tag/level: `ReflectHome` at INFO.
+- `appTap` fields: `wallMs`, `elapsedRealtimeMs`, `pid`, `selectionId`, `sessionId` (original `Long` or `unknown`), `event=appTap`, `component` (sanitized `ComponentName.flattenToString()`), `userSerial` (non-negative `UserManager` serial or `unknown`).
+- `launchResult` fields: `wallMs`, `elapsedRealtimeMs`, `pid`, `selectionId`, `sessionId` (same as tap), `event=launchResult`, and either `result=requested` or `result=failed failureCategory=<category>`.
+- No labels, unrelated inventory, intent extras, exception messages or private content are logged. `selectionId` is process-local (restarts at 1 after process restart) and `userSerial` is a local profile serial (not a durable cross-device identity). `result=requested` indicates normal API return only, not proof that an external Activity rendered.
+- Android exception mapping: `ActivityNotFoundException` -> `targetNotFound`; `SecurityException` -> `accessDenied`; `IllegalArgumentException` -> `invalidTarget`; null `LauncherApps`, missing/finishing/destroyed `Activity`, or `IllegalStateException` -> `serviceUnavailable`; any other `RuntimeException` -> `requestFailed`. Failed requests remain separate intent evidence; no intent fallback or retry occurs.
+- Main-thread cost: one `UserManager.getSerialNumberForUser`, one `LauncherApps.startMainActivity`, two `Log.i` calls, and a `Toast` only on failure; no disk I/O, icon work, package scanning or background work.
+
+### Commands and actual results
+- Environment: `export CACHE="$HOME/.cache/reflect-build001"`, `export JAVA_HOME="$CACHE/jdk"`, `export ANDROID_HOME="$CACHE/sdk"`, `export GRADLE_USER_HOME="$CACHE/gradle-home"`.
+- `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` -> exit 0 (`BUILD SUCCESSFUL in 2m 8s`, 49 actionable tasks: 49 executed). Note: platform-tools warning from cached SDK; deprecation warning from Gradle 8.9. `:app:compileDebugKotlin`, `:app:compileDebugUnitTestKotlin`, `:app:assembleDebug`, and `:app:lintDebug` all succeeded. `:app:testDebugUnitTest` ran with no XML test reports (no JUnit dependency, so zero JUnit tests were discovered).
+- `app/build/reports/lint-results-debug.txt`: 0 errors, 6 warnings — all pre-existing in `AndroidManifest.xml` (`UnusedAttribute`, `DataExtractionRules`, `MissingApplicationIcon`) and `ProbeScreen.kt` (3 `SetTextI18n`). Zero warnings in `AppLaunch.kt`, `Selection.kt`, or `SelectionChecks.kt`.
+- Executed synthetic JVM checks (Gradle-compiled classes): `java -cp app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:<kotlin-stdlib-2.0.21.jar> com.reflect.launcher.SelectionChecksKt` -> exit 0, `SelectionChecks: PASS (10 checks)`.
+- Standalone pure-Kotlin compile and run (no `android.jar` on classpath) using cached `kotlin-compiler-embeddable-2.0.21.jar` (`org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -cp <kotlin-stdlib-2.0.21.jar> -d app/build/tmp/selection-checks-standalone app/src/main/java/com/reflect/launcher/Selection.kt app/src/test/java/com/reflect/launcher/SelectionChecks.kt`) followed by `java -cp app/build/tmp/selection-checks-standalone:<kotlin-stdlib-2.0.21.jar> com.reflect.launcher.SelectionChecksKt` -> exit 0, `SelectionChecks: PASS (10 checks)`.
+
+### Unrun checks, limitations, and blockers
+- Synthetic JVM checks cover `Selection.kt` only; `AppLaunch.kt` Android framework interactions (`LauncherApps.startMainActivity`, `UserManager.getSerialNumberForUser`, `Toast`, `Log.i`, `WeakReference` teardown) were compiled and linted against SDK 35 (`minSdk=30`), not exercised via Robolectric, emulator or physical device.
+- No C12/device execution, no Logcat capture, no end-to-end verification with Agents 1 and 2, and no scoring/collection.
+- Blocked: wave 2 Activity wiring (`HomeActivity.kt`, `ProbeScreen.kt`, `AndroidManifest.xml`, `app/build.gradle.kts`) was NOT performed and remains blocked pending wave 1 integration and renewed dispatch.
+- Shared control files, other worker task records, wrapper, build config and manifest were left untouched.
