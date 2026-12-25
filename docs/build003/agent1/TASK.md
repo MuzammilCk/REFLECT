@@ -116,3 +116,66 @@ STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head
 
 - No blockers. Wave 2 wiring (Activity, AppLaunch, persistence handoff) remains outside this task.
 - Handoff: worktree left intact; no merge, push, or stage changes. Final `git status --short --branch` after the progress commit recorded in the handoff response.
+
+---
+
+## Wave 2 Assignment · Collector wiring, UI controls, manifest & targeted fixes
+
+- Status at dispatch: **assigned (Wave 2)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent1` on branch `reflect/build003/agent1-w2`.
+- Prerequisite: integrated Wave 1 commit on `main` (`7f2f29c` — all 4 Wave 1 branches merged, 6/6 JVM suites passed). Exact Wave 2 base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/main/java/com/reflect/launcher/UsageImportLogic.kt`
+  - `app/src/test/java/com/reflect/launcher/UsageImportChecks.kt`
+  - `app/src/main/java/com/reflect/launcher/CatalogueTracker.kt`
+  - `app/src/main/java/com/reflect/launcher/AppLaunch.kt`
+  - `app/src/main/java/com/reflect/launcher/CollectorCoordinator.kt` (new)
+  - `app/src/main/java/com/reflect/launcher/HomeActivity.kt`
+  - `app/src/main/java/com/reflect/launcher/LauncherScreen.kt`
+  - `app/src/main/AndroidManifest.xml`
+  - `app/build.gradle.kts`
+  - `docs/build003/agent1/TASK.md` (Wave 2 Progress section only)
+
+### Required behavior
+
+1. **Fix Wave 1 cross-batch clock-jump false positive (`UsageImportLogic.kt:468-485`):** Group the `inStreamClockJump` check **by `importBatchId`** so overlapping import batches (or `batchOrder == null` rows read back from SQLite) never trigger a false `clockJump`. Keep genuine within-batch backward jumps detected. Add an overlapping-batch regression check in `UsageImportChecks.kt`.
+2. **Harden `CatalogueTracker.kt`:** Guard `info.componentName` in `try/catch(RuntimeException)` (line 279) and serialize `loadBaselineHistory()` + `appendCatalogueBatch()` via the coordinator/writer so rapid callbacks can never collide on `catalogue_seq`.
+3. **Update `AppLaunch.kt`:** Accept `processRunId: String = ProbeLog.processRunId` and optional `onLaunchPersisted: ((LaunchEventRow) -> Unit)? = null`. Emit Schema v1 `LaunchEventRow` with `selection_id = "$processRunId:$selectionSeq"`, `session_id = sessionKey` (nullable — preserve orphan taps!), `app_id = "$pkg/$cls@u$userSerial"` (or `"@u_unknown"`), `user_serial` (`null` if unknown), `launch_result` (`requested` | `failed`; `requested` ≠ render), `failure_category`, `timezone_id`, `utc_offset_ms`, `boot_count` (nullable). Never log labels/inventory/exception text; keep `result=requested` diagnostic wording unchanged.
+4. **Create `CollectorCoordinator.kt` (process/application-scoped holder):**
+   - Own `CollectorStore(appContext)` and `CatalogueTracker(appContext, ...)` at process scope (never retain an `Activity`, never block `Activity.onDestroy()` with `awaitTermination`).
+   - Connect `ProbeLog.onBoundaryEvent`: enqueue `Entry` (`home_sessions` with `prev_app_*`/`context_status`/`exclusion_policy_version` and current `catalogue_seq` resolved off the UI thread!), `Exit` (updating `exit_*`, `termination_reason`, `gap_flag`, `exit_instance_id`), and `Gap` (`session_gaps` + in-session `gap_flag`). **Zero disk I/O on the UI thread!**
+   - Handle `bootCount` `Int? ↔ Long?` conversion cleanly for `UsageImportLogic`.
+   - Provide background-thread `importUsageNow(onDone)` using `UsageImporter.importRange` (bounded window, e.g., from last successful `query_end_wall_ms` or recent 24h on first import, passing `previousQueryEndWallMs` to record gaps!) + `CollectorStore.insertUsageImportBatch` (recording actual SQLite `raw`/`inserted`/`deduplicated` counts).
+   - Provide background-thread `exportAllCsvToTree(treeUri, onDone)` creating a timestamped subfolder (e.g., `reflect-export-<wallMs>`, or fallback prefixed filenames) via `DocumentsContract` + UTF-8 `OutputStreamWriter` wrapped in `CollectorStore.exportAllCsv` (no storage permission!).
+   - Provide non-sensitive `CollectorSummaryCounts` snapshot + last import/export status text (counts, schema/export version, error count, permission state — zero app names/events/inventory in Logcat!).
+   - Zero background polling, `WorkManager`, `JobScheduler`, `AlarmManager`, network calls, or automatic uploads.
+5. **Wire `HomeActivity.kt`:** Connect `CollectorCoordinator`, `ProbeLog.onBoundaryEvent`, `AppLaunch` (passing `probe.currentSessionKey` too — keeping `probe.currentSessionId` intact for existing raw logs!), `CatalogueTracker.start()`/`stop()` scoped to Activity/process lifecycle, and SAF `ACTION_OPEN_DOCUMENT_TREE` via `startActivityForResult` / `onActivityResult` (no AndroidX dependency!). Keep all 9 callbacks, dynamic receiver, `singleTask` Home, Back consumption, and recovery intact.
+6. **Minimal collector controls in `LauncherScreen.kt`:** Keep the alphabetical app list 100% pure (zero search, ranking, highlighting, or recommendations). Add below recovery controls and above the list: `"Usage access settings"` (opens `UsageImporter.createUsageAccessSettingsIntent()` with `ACTION_SETTINGS` fallback), `"Import usage events"`, `"Export CSVs"`, and one non-sensitive status line (permission status, table counts, `lastCatalogueSeq`, `writeErrorCount`, last import/export result). Update line 432 (`L2`) wording to state accurately that `<queries>` declares `MAIN`+`LAUNCHER` discovery without `QUERY_ALL_PACKAGES`, and only optional user-granted Usage access is declared for the Build 003 importer.
+7. **Manifest & version:**
+   - `app/src/main/AndroidManifest.xml`: add ONLY `<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />` (add `xmlns:tools` + `tools:ignore="ProtectedPermissions"` only if lint flags error), change `android:label` to `"REFLECT Data Collector"`, keep `<queries>` (`MAIN`+`LAUNCHER` only outside `<application>`), `allowBackup="false"`, `enableOnBackInvokedCallback="false"`, `exported="true"`, `launchMode="singleTask"`, zero other permissions/services/static receivers, and include a final newline (`L3`).
+   - `app/build.gradle.kts`: bump ONLY `versionCode = 3` and `versionName = "003"`. Zero new external dependencies.
+
+### Checks, privacy & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt LauncherScreenChecksKt SelectionChecksKt CollectorStorageChecksKt UsageImportChecksKt CatalogueChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+APK="app/build/outputs/apk/debug/app-debug.apk"
+sha256sum "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
+```
+
+Verify zero lint errors, zero new unapproved permissions, zero services/static receivers, zero Logcat inventory dumps, and note `:app:testDebugUnitTest` executes 0 JUnit tests. Commit implementation + checks first; separately commit Wave 2 Progress below (preserving Wave 1 progress). Mark at most **ready for integration**. No device/ADB access, no merge/push, leave worktree intact.
+
+### Wave 2 Progress
+
+Status: assigned (Wave 2 — awaiting owner dispatch).

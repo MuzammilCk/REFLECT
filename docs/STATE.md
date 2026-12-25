@@ -3,27 +3,28 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 003 — Data Collector**.
-- Status: **AWAITING_WORKER_HANDOFFS** (Wave 1 dispatched manually).
-- Next permitted action: Owner dispatches Wave 1 workers 1–4 in their isolated worktrees below. Orchestrator resumes at Gate B only after real worker handoffs arrive. Do not begin Wave 2 wiring, Build 004, or collection.
-- Current gate: Build 003 Wave 1 integration → Wave 2 wiring/integration → independent verification → owner C12 collector checks & gate acceptance (reconstructing historical candidate sets, completeness, deduplication, export).
+- Status: **AWAITING_WORKER_HANDOFFS** (Wave 1 integrated; Wave 2 dispatched manually).
+- Next permitted action: Owner dispatches Build 003 Wave 2 workers (`agent1-w2` wiring/manifest/UI + `agent4-w2` integration checks/procedure) in their isolated worktrees below. Orchestrator resumes at Gate B when Wave 2 handoffs arrive, integrates, checks, and hands off to a fresh independent verifier. No Build 004 or collection authorized.
+- Current gate: Wave 2 integration → fresh independent review of Build 003 candidate APK → owner C12 `B03-01`–`B03-12` validation & gate acceptance.
 - Collection clock: NOT STARTED.
 
 ### Build 003 — coordination
 
-- Integration branch `main`. Build 002 closed and pinned at `649d5791b622df12c2b24921abf6d02799beceaa` (verbatim manifest SHA-256 `5f3b7810cc59807eb0b6027609be84b5c8cb7b1c58ddc47913700088534a0097`, verified APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`).
-- Common Wave 1 baseline: direct child commit of `649d579` adding all four Build 003 Wave 1 contracts (exact SHA recorded in the next chronological entry and dispatch packet).
-- Zero new external dependencies (pure Android SDK API 30+: `SQLiteOpenHelper`, `UsageStatsManager`, `LauncherApps` + `LauncherApps.Callback`, SAF CSV export, pure-Kotlin JVM check runners).
+- Integration branch `main`. Build 002 closed at `649d5791b622df12c2b24921abf6d02799beceaa` (preserved APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`, still untouched on disk because Wave 1 ran `:app:compileDebugKotlin`, not `:app:assembleDebug`).
+- **Wave 1 integrated on `main` at `7f2f29c`** (zero conflicts; order `1 → 2 → 3 → 4`):
+  - Agent 1: `04d8466` (`302367d → d0f95ba`) — `HomeSession.kt`, `ProbeLog.kt`, `SessionEvents.kt`, `HomeSessionChecks.kt`
+  - Agent 2: `268c97b` (`23466f4 → 37443f9`) — `CollectorSchema.kt`, `CollectorStore.kt`, `CsvExporter.kt`, `CollectorStorageChecks.kt`
+  - Agent 3: `7be7475` (`4576202 → 4eae596`) — `UsageImportLogic.kt`, `UsageImporter.kt`, `UsageImportChecks.kt`
+  - Agent 4: `7f2f29c` (`4493f06 → cc0ff45`) — `CatalogueLogic.kt`, `CatalogueTracker.kt`, `CatalogueChecks.kt`, `B03-01`–`B03-12` checklist
+- Zero new external dependencies (pure Android SDK API 30+: `SQLiteOpenHelper`, `UsageStatsManager`, `LauncherApps` + `LauncherApps.Callback`, SAF CSV export, dependency-free standalone JVM check runners).
 
-| Worker and deliverable | Task | Branch | Worktree | Wave / deps |
-|---|---|---|---|---|
-| 1 · Session correctness (`F1`/`F2`/`F4`/`F5`), durable IDs and `SessionEvents` | `docs/build003/agent1/TASK.md` | `reflect/build003/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent1` | Wave 1 (ready; no sibling deps) |
-| 2 · Durable SQLite storage (`CollectorSchema`/`CollectorStore`) and RFC-4180 CSV exporter | `docs/build003/agent2/TASK.md` | `reflect/build003/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent2` | Wave 1 (ready; no sibling deps) |
-| 3 · Usage access, `UsageEvents` importer and previous-app context | `docs/build003/agent3/TASK.md` | `reflect/build003/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent3` | Wave 1 (ready; no sibling deps) |
-| 4 · Historical catalogue tracker, candidate reconstruction and Build 003 checklist | `docs/build003/agent4/TASK.md` | `reflect/build003/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build003-agent4` | Wave 1 (ready; no sibling deps) |
+| Wave 2 Worker and deliverable | Task | Branch | Worktree |
+|---|---|---|---|
+| 1 · Collector wiring, UI controls, `PACKAGE_USAGE_STATS` manifest, v003 bump & Wave 1 fixes | `docs/build003/agent1/TASK.md` | `reflect/build003/agent1-w2` | `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent1` |
+| 4 · Cross-module `CollectorIntegrationChecks.kt` & Build 003 C12 owner procedure | `docs/build003/agent4/TASK.md` | `reflect/build003/agent4-w2` | `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent4` |
 
-- **Integration order (Wave 1):** 1 → 2 → 3 → 4 (all strictly disjoint paths; no Wave 1 manifest/Gradle/Activity/UI edits).
-- **Blocked Wave 2 (no branch/worktree yet — wait until Wave 1 integrates):** wire `CollectorCoordinator` + single background SQLite writer in `HomeActivity.kt`, update `AppLaunch.kt` to share `ProbeLog.processRunId` and persist `launch_events`, add minimal manual collector controls (Usage access Settings, manual Import, SAF CSV export, non-sensitive summary counts) in `LauncherScreen.kt` (plus `L2` note wording update at line 432), add only `<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />` (and label `"REFLECT Data Collector"`) in `AndroidManifest.xml`, bump `versionCode=3`/`versionName="003"` in `app/build.gradle.kts`, and add `CollectorIntegrationChecks.kt`. Note: `home_sessions.prev_app_id` reflects package/component only (no profile serial in `UsageEvents`).
-- **Carryover to Build 004:** Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20` (broken physical power button), unprofiled `F6`, JUnit/Android test gaps `F7`, checklist clarifications `F8`, and `F3` / provisional `F2` / unverified Recents/SystemUI/permission-dialog component IDs. Codex performs an additional comprehensive audit after Build 004 (does not waive per-gate independent verification).
+- **Integration order (Wave 2):** `agent1-w2` → `agent4-w2` (strictly disjoint paths), then execute all **7** standalone JVM suites + APK/manifest/signature/lint checks + fresh independent verifier!
+- **Carryover to Build 004:** Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20` (broken physical power button), unprofiled `F6`, JUnit/Android test gaps `F7`, checklist clarifications `F8`, `F3` / provisional `F2` (`destroyedWithoutStop`), same-ms cross-batch `import_batch_id` tie-breaking in `CollectorStore.queryUsageEventsForContext`, and unverified OEM Recents/SystemUI/permission-dialog component IDs. Codex performs an additional comprehensive audit after Build 004 (does not waive per-gate independent verification).
 
 ### Build 002 — archived coordination
 
@@ -252,6 +253,13 @@ Verify: (1) exact source/manifest diff against `cb815a7` (no Kotlin/Gradle/test/
 - Common Wave 1 baseline on `main`: `547fd68a708bc507f0e15a0419713e1d09c53b51` (direct child of Build 002 closure `649d5791b622df12c2b24921abf6d02799beceaa`).
 - Created four local branches and clean sibling worktrees at `547fd68`: `reflect/build003/agent{1..4}` in `/home/muzammilck/Projects/reflect-worktrees/build003-agent{1..4}`. Verified branch, `HEAD`, clean status, and byte-identical `TASK.md`, `docs/STATE.md`, and `AGENTS.md` via `cmp` in all four worktrees.
 - Zero production, test, manifest, or build edits performed by orchestrator. Wave 2 remains blocked until Wave 1 integrates. No workers launched; stopped at **`AWAITING_WORKER_HANDOFFS`**. Collection clock: **NOT STARTED**.
+
+## 2026-12-25 — Build 003 Wave 1 integrated and Wave 2 prepared
+
+- **Integration:** Verified branch chains, clean statuses, strictly assigned paths, whitespace checks, and source code across all four Wave 1 branches (`reflect/build003/agent{1..4}` from `547fd68`). Merged `--no-ff` onto `main` in order 1 → 2 → 3 → 4 (`04d8466`, `268c97b`, `7be7475`, `7f2f29c`) with zero conflicts. Note: Agent 1 reported its first edit batch briefly touched `main` before moving to its worktree and restoring `main`; orchestrator confirmed `main` was clean at `ca15d41` before merging.
+- **Integrated checks on `7f2f29c`:** Offline `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug` passed (`BUILD SUCCESSFUL in 53s`, 10 executed / 17 up-to-date; pre-existing `platform-tools` cache warning). `lintAnalyzeDebug*` ran cleanly; `lintReportDebug` was `UP-TO-DATE` (`app/build/reports/lint-results-debug.txt` mtime `20:54:17`, 0 errors / 13 warnings). All six standalone JVM suites passed read-only via cached JDK 17: `HomeSessionChecksKt` PASS, `LauncherScreenChecksKt` PASS, `SelectionChecksKt` PASS (10 checks), `CollectorStorageChecksKt` PASS (7 checks), `UsageImportChecksKt` PASS, `CatalogueChecksKt` PASS (7 checks). `:app:testDebugUnitTest` still has 0 JUnit tests. Preserved Build 002 APK untouched at SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`.
+- **Gate B review items queued for Wave 2 / Build 004:** (1) `UsageImportLogic.kt:468-485` checks `inStreamClockJump` across merged overlapping batches (or `batchOrder == null`) — Wave 2 `agent1-w2` scopes it per `importBatchId`. (2) `CatalogueTracker.kt:279` `info.componentName` unguarded and baseline reads/writes must serialize against `CollectorStore` — assigned to `agent1-w2`. (3) `bootCount` is `Int?` in Agents 1/2/4 vs `Long?` in Agent 3 — converted in `CollectorCoordinator`. (4) `CollectorStore.close()` awaits termination up to 5s — keep `CollectorStore` process-scoped so `Activity.onDestroy()` never blocks. (5) Same-ms cross-batch `import_batch_id` ordering in `CollectorStore.queryUsageEventsForContext` documented for Build 004.
+- **Wave 2 dispatch:** Wave 2 contracts added to `docs/build003/agent1/TASK.md` and `docs/build003/agent4/TASK.md`. No Wave 2 implementation performed by orchestrator. Wave 1 worktrees remain intact. Collection clock: **NOT STARTED**.
 
 ## Append future entries
 

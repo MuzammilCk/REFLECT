@@ -131,3 +131,50 @@ Run only after Wave 2 wiring, independent verification, and owner authorization.
   - When `diffCatalogue` encounters a profile absent from a later scan (neither succeeded nor reported failed), it conservatively preserves that profile's prior entries rather than emitting false `REMOVED` rows; only a cleanly enumerated profile (`readSucceeded == true`) may emit `REMOVED`.
   - `reconstructAtWallMs` chooses the latest `catalogue_seq` whose batch `maxOf { effectiveWallMs } <= atWallMs` so no future batch row ever leaks backward.
 - **Blockers:** none for Wave 1 integration.
+
+---
+
+## Wave 2 Assignment · Cross-module integration checks & Build 003 owner procedure
+
+- Status at dispatch: **assigned (Wave 2)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent4` on branch `reflect/build003/agent4-w2`.
+- Prerequisite: integrated Wave 1 commit on `main` (`7f2f29c` — all 4 Wave 1 branches merged, 6/6 JVM suites passed). Exact Wave 2 base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt` (new)
+  - `docs/build003/agent4/TASK.md` (append Wave 2 owner supervised procedure + Wave 2 Progress section; preserve Wave 1 content verbatim)
+
+### Required deliverables
+
+1. **`app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt` (pure Kotlin, zero Android imports, dependency-free `main()`):**
+   Exercise the real integrated Wave 1 pure-Kotlin pipeline end-to-end across `HomeSession` + `SessionEvents` + `SelectionDispatcher` + `CatalogueLogic` + `UsageImportLogic` + `CollectorSchema` + `CsvExporter`:
+   - Multi-session visit lifecycle: explicit tap visit, zero-selection visit, lock exit, `destroyedWithoutStop` exit (`F2`), `staleInstance` gap with null `sessionKey` (`F1`), `USER_PRESENT` after missed `SCREEN_ON` (`F4`), and simulated process restart producing distinct `processRunId` / `session_id` / `selection_id` with zero collisions.
+   - Failed launch (`targetNotFound`) + orphan tap (`session_id = null`) preserved in `LaunchEventRow` and exported cleanly.
+   - Catalogue `INITIAL` → `ADDED` → `UPDATED` (label rename) → `REMOVED` → partial-profile `GAP` (verifying no false `REMOVED`) → `reconstructAtSeq` & `reconstructAtWallMs` at earlier session `catalogue_seq` / `entry_wall_ms` with zero future leakage.
+   - `UsageImportLogic` single-batch import + overlapping re-import `dedupKey` equality + `eventElapsedRealtimeMs == null` + previous-app context excluding `com.reflect.launcher` & `com.oppo.launcher/.Launcher`, preserving last real app across lock/unlock, and single-batch clock-jump returning `prevAppAgeMs == null`. (Do **not** test cross-batch `inStreamClockJump` here — Wave 2 Agent 1 fixes that bug on a parallel branch and tests it in `UsageImportChecks.kt`.)
+   - Full 5-file RFC-4180 CSV export via `CsvExporter` (`usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, `import_log.csv`) covering commas, double quotes, embedded newlines, Unicode labels (verbatim), `NULL` → empty unquoted fields, exact §7 header order, schema version `1` / export format version `"1"`, SHA-256 hex, and `verifyExportParity` row-count verification (plus failing check on tampered count).
+2. **Build 003 supervised C12 owner procedure (append in this `TASK.md`):**
+   - Exact owner-only commands (Steps 1–8 mirroring Build 002's safety discipline, syntax-checked with `bash -n` without running ADB!):
+     - Step 1: verify single authorized RMX2189, Android/API, RAM, nav mode, and current stock Home (`com.oppo.launcher/.Launcher`).
+     - Step 2: verify reviewed Build 003 APK SHA-256, `apksigner` v2, `aapt2 dump permissions` (**only** `PACKAGE_USAGE_STATS` — zero network/storage/accessibility/notification/broad visibility permissions), `xmltree` (`MAIN`+`LAUNCHER` `<queries>` only outside `<application>`, single exported `singleTask` `HomeActivity`, zero services/static receivers), `badging` (`com.reflect.launcher`, `versionCode=3`, `versionName=003`, label `"REFLECT Data Collector"`), then `adb install -r` while stock Home is active.
+     - Step 3: prove external ADB recovery (`HOME_SETTINGS` + `SETTINGS` fallback) BEFORE switching Home. Note Realme UI resolver lag seen in Build 002!
+     - Step 4: privacy-safe local capture dir (`umask 077`, `mktemp -d "$HOME/reflect-build003.XXXXXXXX"`) outside Git for Logcat + SAF CSV export inspection.
+     - Step 5: switch Home, smoke-check alphabetical list + collector controls + zero app inventory in Logcat.
+     - Step 6: link `B03-01`–`B03-12` (using Realme software screen-lock shortcut + double-tap wake; **NO reboot tests** because physical power button is broken; capture actual OEM Recents/SystemUI/permission-dialog component IDs locally without guessing; keep Build 002 `C12-08`–`C12-19` & safety-skipped `C12-20` explicitly tracked for Build 004).
+     - Step 7–8: stop conditions, restore stock Home visually + repeated resolver checks, check `REMOTE_PIDOF_STATUS=1` + `ADB completed remote check` (Settings Force stop only if PID still live after stock Home confirmed), stop Logcat capture, revoke Usage access if desired after testing, and keep CSVs/logs strictly local outside Git!
+   - Non-sensitive reporting template (counts, parity booleans, schema version, hashes, generic `<target-A/B>` labels only — zero raw CSVs/logs/app names/serials!).
+
+### Checks, privacy & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+"$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorIntegrationChecksKt
+```
+
+Syntax-check every fenced shell block in the new procedure with `bash -n` (do not execute ADB!). Note `:app:testDebugUnitTest` executes `0` JUnit tests. Commit `CollectorIntegrationChecks.kt` first; separately commit the procedure + Wave 2 Progress below. Mark at most **ready for integration**. No device/ADB access, no APK overwrite (`compileDebugKotlin`, not `assembleDebug`), no merge/push, leave worktree intact.
+
+### Wave 2 Progress
+
+Status: assigned (Wave 2 — awaiting owner dispatch).
