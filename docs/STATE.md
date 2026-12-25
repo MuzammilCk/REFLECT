@@ -3,8 +3,8 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: Gate B integration in progress. After the branch review the owner asked Codex directly to finish the outstanding Build 002 fixes and remaining work.
-- Next permitted action: Codex corrects reviewed session, UI and procedure issues, integrates the four submissions, completes Activity wiring and build identification, then hands off for fresh independent verification.
+- Status: **AWAITING_VERIFIER**. Integrated Build 002 candidate `cb815a7cb05b82dea74ae70946061c912913f5be`. Local checks completed. No independent report yet.
+- Next permitted action: Owner dispatches a fresh read-only verifier using the assignment below. Codex resumes on a real report. No device use before that review and owner authorization.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
 
@@ -21,7 +21,7 @@
 | 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
 
 - Integrated in order 1 → 2 → 3 → 4. The owner's follow-up supersedes the planned second external dispatch.
-- No candidate or verifier yet. Fresh read-only review follows integrated wiring and checks. All Build 002 C12 checks and owner acceptance pending. No raw traces needed by workers.
+- No verifier launched. All Build 002 C12 checks and owner acceptance pending. Owner procedure in `docs/build002/agent4/TASK.md` §5. No raw traces needed by workers or verifier.
 
 ### Build 001 — archived coordination
 
@@ -126,6 +126,21 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 
 - Local merges on main, in order, were `ef8df3e` (sessions and corrected Kotlin checks), `6a08c40` (stale row and load invalidation with helper checks), `88c6505` (Agent 3 unchanged) and `1fd1afa` (test procedure and recovery corrections). No mechanical conflicts. Codex authored the corrections on main. Original handoffs remain intact in history.
 - Before wiring, the same offline Gradle command as branch review succeeded, lint 0 errors / 16 warnings. Ran HomeSessionChecksKt, LauncherScreenChecksKt and SelectionChecksKt directly with the same cached Java classpath. All passed. All 12 procedure shell blocks passed bash -n. No ADB execution.
+
+## 2026-12-25 — Build 002 candidate and local checks
+
+- Codex wired the launcher in `cb815a7` with the owner's authorization. All four reviewed worker tips are ancestors. No changes to worker worktrees. `git diff --check b82b902 cb815a7` passed.
+- Using the recorded offline cache, `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` succeeded (24 tasks executed, 25 up-to-date). No JUnit XML results. Ran `"$JAVA_HOME/bin/java" -cp "$cpbase" "com.reflect.launcher.$entry"` with the branch-review classpath and each of HomeSessionChecksKt, LauncherScreenChecksKt and SelectionChecksKt. All three passed, including 10 selection checks.
+- Lint reported 0 errors and 13 warnings (9 English UI literals, Back compatibility attribute, backup rules, icon and pinned AGP). Gradle warned about missing cached platform-tools and deprecated features. No SDK changes.
+- APK `app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `9044448af4bc4f9f89af4c8eba4c28697a4dc2fac840e20419a6995a39855253`. Build Tools 34.0.0 `apksigner verify --verbose` passed v2. `aapt2 dump permissions`, `dump xmltree "$APK" --file AndroidManifest.xml` and `dump badging` confirmed com.reflect.launcher, REFLECT Bare Launcher 002 (2), API 30–35 min/target, single exported singleTask Home, no permissions, services, static receivers or queries.
+- Supplemental local substitute Android classes in ignored `app/build/tmp/build002-smoke.irBGFbbV` were compiled with cached javac 17. `"$JAVA_HOME/bin/java" -ea -cp "$tmp/out:$cpbase" com.reflect.launcher.Smoke` passed SDK_INT 30 and 35 probe logging, registration, recovery and paired session checks. These temporary fixtures are not part of the committed suites. Rechecked 12 procedure blocks with `bash -n`, APK label filter and mock shell outcomes for absent PID, present PID, offline transport and command failure. No ADB or Android runtime execution.
+- Provisional stop behavior, Recents/shade, lock timing, configuration flags, launcher visibility, list performance, actual launching and recovery require owner C12 evidence. All 20 physical scenarios remain pending. No experimental observations.
+
+### Fresh external verifier assignment
+
+Use a fresh reviewer who did not author this candidate. Work read-only in `/home/muzammilck/Projects/reflect`. Review exactly `cb815a7cb05b82dea74ae70946061c912913f5be` against `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` and the APK hash above. The later state-only commit records this assignment. Read docs/STATE.md first, AGENTS.md, docs/spec.md §§1–4 and applicable §§7–8, docs/context.md and all four Build 002 TASK.md records. Use the original contracts plus the explicit integration corrections.
+
+Inspect the actual diff and evidence. Check departures and same-process recreation, timestamp ties and exit IDs, lock and ambiguity handling, actual callback wiring, stale refresh and click invalidation, list stability, explicit request/result pairing, recovery parity, APK manifest, privacy and the owner procedure. Distinguish static review, synthetic checks and pending C12 evidence. Use only local non-sensitive material. No edits, commits, builds that overwrite the candidate, device commands, network or raw data. Return severity, file and line, reproduction or evidence, unrun checks and a recommendation on supervised C12 readiness. Do not fix, approve the gate or start collection.
 
 ## Append future entries
 
