@@ -91,4 +91,39 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
 
 ## Progress
 
-Status: assigned (Wave 1 — awaiting owner dispatch).
+- Status: **ready for integration** (Build 003 Wave 1).
+- Branch: `reflect/build003/agent2`
+- Baseline commit (verified clean initial `HEAD`): `547fd68a708bc507f0e15a0419713e1d09c53b51`
+- Implementation + checks commit: `23466f417f8c7482d846ce692ab9706000202c0f`
+- Added files:
+  - `app/src/main/java/com/reflect/launcher/CollectorSchema.kt` (Schema v1 DDL, 7 tables, 10 indexes, exact 5 CSV headers/order, token validation helpers, row data classes, `UsageImportCounts` invariant, `CollectorSummaryCounts`; zero Android imports)
+  - `app/src/main/java/com/reflect/launcher/CollectorStore.kt` (`SQLiteOpenHelper` holding `context.applicationContext` only, single-writer daemon `ExecutorService` named `reflect-collector-db`, non-blocking `enqueue*` API, transactional `insertUsageImportBatch` with `INSERT OR IGNORE` dedup on `dedup_key`, `appendCatalogueBatch`, query helpers, snapshot `exportAllCsv` executed on the writer executor after draining prior writes, conservative `onUpgrade`/`onDowngrade` refusing to drop data)
+  - `app/src/main/java/com/reflect/launcher/CsvExporter.kt` (RFC-4180 UTF-8 no-BOM CRLF exporter, null -> empty unquoted field, non-null `""` -> `""`, quoting for `,`/`"`/`\r`/`\n`/leading-or-trailing whitespace, verbatim Unicode & formula-like strings, streaming SHA-256 + row-count parity verification throwing `ExportParityException` on mismatch; zero Android imports)
+  - `app/src/test/java/com/reflect/launcher/CollectorStorageChecks.kt` (dependency-free pure-Kotlin `main()` verifying constants, exact headers, DDL tables/PK/UNIQUE/column order/no FK on `launch_events.session_id`, RFC-4180 escaping & round-trip, null discipline across all 5 exports, parity failure detection & invariants, UTF-8 SHA-256 digest, ID/serial helpers)
+- Commands run and actual results:
+  - Initial run of `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug` exited 1 (`Unresolved reference 'getStringOrNull'` in `CollectorStore.kt`). Added missing private `Cursor.getStringOrNull(index: Int): String?` extension helper.
+  - Final Gradle run (using `CACHE="$HOME/.cache/reflect-build001"`, `JAVA_HOME="$CACHE/jdk"`, `ANDROID_HOME="$CACHE/sdk"`, `GRADLE_USER_HOME="$CACHE/gradle-home"`):
+    ```sh
+    ./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+    ```
+    Result: `BUILD SUCCESSFUL in 2m 18s` (45 actionable tasks: 18 executed, 27 up-to-date). Pre-existing Gradle notice: `WARNING: platform-tools package is not installed.`
+  - Lint report `app/build/reports/lint-results-debug.txt`: `0 errors, 12 warnings` (all 12 pre-existing in `AndroidManifest.xml` and `LauncherScreen.kt`; 0 errors and 0 warnings in the 4 new files).
+  - Pure-Kotlin JVM checks:
+    ```sh
+    STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+    "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorStorageChecksKt
+    ```
+    Result: `CollectorStorageChecks: PASS (7 checks)`.
+  - Verified zero `import android.*` lines in `CollectorSchema.kt`, `CsvExporter.kt`, and `CollectorStorageChecks.kt` (`NO_ANDROID_IMPORTS`).
+  - Staged diff checks: `git diff --cached --name-only` listed only the 4 assigned new files; `git diff --cached --check` exited 0; privacy/limits scan found no network, storage permission, background scheduler, external dependency, Logcat dump, or personal data additions.
+- Unrun checks:
+  - `:app:testDebugUnitTest` was not relied on because JUnit is absent from the offline cache (executes 0 JUnit tests).
+  - `SQLiteOpenHelper` Android runtime behavior (real SQLite DDL execution, `INSERT OR IGNORE` deduplication, transaction rollback, `onUpgrade`/`onDowngrade` handling, daemon writer queueing/flushing, cursor nullability, and SAF `Writer` export) awaits Wave 2 / C12 execution — not verified by pure-Kotlin JVM checks alone.
+  - No device/ADB, emulator, or collection actions were executed.
+- Design notes & assumptions:
+  - Schema v1 remains provisional until owner & Build 004 freeze before Experiment 001 collection.
+  - `CsvExporter` outputs UTF-8 without BOM and CRLF (`\r\n`) per RFC 4180; SQL `NULL` serializes as empty unquoted field while non-null `""` serializes as `""` (preserving distinction in raw text while parsing as empty string in CSV readers); raw research values including formula-like prefixes (`=`, `+`, `-`, `@`) are preserved verbatim without mutation.
+  - `CollectorStore.insertUsageImportBatch` enforces `eventElapsedRealtimeMs == null` on historical `UsageEvents` (never fabricating monotonic time) and records actual SQLite-observed `raw_count`/`inserted_count`/`deduplicated_count` in `import_log` (using `insertOrThrow` on `import_batch_id` PK so audit rows are not silently overwritten).
+  - `home_sessions` allows `context_status`, `exclusion_policy_version`, and `catalogue_seq` to be `NULL` for unenriched Wave 1 session inserts; `launch_events.session_id` has an index and no FK constraint so orphan taps are always preserved.
+  - Default SQLite rollback journal mode is kept (avoiding stray `-wal`/`-shm` files on single-writer access).
+- Blockers: none for Wave 1 integration. Existing Build 002 files, manifest, Gradle files, and other workers' records remain untouched.
