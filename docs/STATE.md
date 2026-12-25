@@ -10,8 +10,8 @@
 
 ### Coordination (Codex maintains)
 
-- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. No candidate yet.
-- Dispatched to three agents from that baseline, in integration order, followed by Codex HomeActivity wiring and integrated checks
+- Integration branch `main`. Original controls 27927fa, Android foundation d1e17da. Common baseline dc3aa26895ae600ca3321db055c7795b2280b12c. HomeActivity wired. Integrated Gradle checks pending.
+- All three handoffs reviewed and integrated from that baseline in the order below
   - Diagnostics | `docs/build001/agent1/TASK.md` | `reflect/build001/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent1`
   - Recovery UI | `docs/build001/agent2/TASK.md` | `reflect/build001/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent2`
   - C12 test procedure | `docs/build001/agent3/TASK.md` | `reflect/build001/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build001-agent3`
@@ -39,6 +39,12 @@
 
 - No Git repository, previous tasks or app sources found. Initialized local main, preserved supplied gitignore, enabled .gitignore and checked exclusions. Git 2.56.1, ADB 1.0.41 (37.0.0p1), system JRE 25.0.5. No SDK, Gradle or JDK on PATH. Owner allowed build-tool downloads only. No device actions.
 - Single Android module, API 30 minimum, compile/target 35, Kotlin and native Views. Codex owns build files, manifest, lifecycle wiring and Back handling. Three independent contracts. No gate change.
+
+## 2026-12-25 — Build 001 integration
+
+- Reviewed commits, paths, task notes and source against contracts. Merged agent1 b32c96c → cbd87dd, agent2 b1abf5b → bcc0941, agent3 6638578 → a02db3a. Codex added HomeActivity lifecycle calls and Back handling. Worktrees retained.
+- Inline Python source checks passed for manifest scope, callbacks, receiver calls/actions, log keys, intent access, Back and T01–T14 coverage. Procedure shell blocks passed bash -n. Static checks only. Owner procedure in agent3/TASK.md. No raw data or device evidence.
+- Gradle build and fresh review pending. No stage transition.
 
 ## Append future entries
 

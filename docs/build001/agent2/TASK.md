@@ -13,6 +13,8 @@ Implement internal fun Activity.showProbeScreen() in com.reflect.launcher, calle
 
 ## Progress
 
+Integrated by Codex in `bcc0941`. Independent review and physical checks pending.
+
 In progress. Verified base `dc3aa26895ae600ca3321db055c7795b2280b12c` and clean branch `reflect/build001/agent2` before edits.
 
 Ready for integration. Implementation `b5b4a7fddeb8b20da8b9534ed4cb80ff7bcb48c8`. Codex should call `showProbeScreen()` once in HomeActivity.onCreate and handle Back separately.

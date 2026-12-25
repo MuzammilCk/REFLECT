@@ -14,6 +14,8 @@ Emit every §2 field on every line under ReflectHome at INFO, including event=..
 
 ## Progress
 
+Integrated by Codex in `cbd87dd`. Independent review and physical checks pending.
+
 Ready for integration. Base `dc3aa26895ae600ca3321db055c7795b2280b12c`, implementation `c798c5d7b386382bc16eabb2c7ccc4b465380039`. No worker blockers.
 
 - ProbeLog emits one INFO snapshot per record. Pair process-local instanceId with PID. Boolean callback arguments use value. A failed or unavailable state read yields unknown. Registration and cleanup exceptions emit fixed diagnostic events.
