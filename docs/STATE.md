@@ -3,8 +3,8 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 002 — Bare Launcher**.
-- Status: **AWAITING_VERIFIER**. Integrated Build 002 candidate `cb815a7cb05b82dea74ae70946061c912913f5be`. Local checks completed. No independent report yet.
-- Next permitted action: Owner dispatches a fresh read-only verifier using the assignment below. Codex resumes on a real report. No device use before that review and owner authorization.
+- Status: **AWAITING_OWNER_C12_AUTHORIZATION**. Independent review of `cb815a7cb05b82dea74ae70946061c912913f5be` recommends supervised diagnostics conditionally. Build 002 remains open.
+- Next permitted action: Owner reviews the findings and decides whether to authorize supervised C12 steps 1–8 on this exact APK. No device execution authorized by the report.
 - Current gate: Owner verification of selection and session behavior on the C12 is required before any subsequent build.
 - Collection clock: NOT STARTED.
 
@@ -21,7 +21,7 @@
 | 4 · Independent test matrix, contract review and C12 procedure | `docs/build002/agent4/TASK.md` | `reflect/build002/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build002-agent4` |
 
 - Integrated in order 1 → 2 → 3 → 4. The owner's follow-up supersedes the planned second external dispatch.
-- No verifier launched. All Build 002 C12 checks and owner acceptance pending. Owner procedure in `docs/build002/agent4/TASK.md` §5. No raw traces needed by workers or verifier.
+- Independent report received. Eight low findings remain open. All 20 C12 checks and owner acceptance pending. Use `docs/build002/agent4/TASK.md` §5 for testing and recovery, §6 for a non-sensitive summary. Keep traces private and local.
 
 ### Build 001 — archived coordination
 
@@ -136,11 +136,17 @@ The owner authorized Build 002 — Bare Launcher for the next session. No implem
 - Supplemental local substitute Android classes in ignored `app/build/tmp/build002-smoke.irBGFbbV` were compiled with cached javac 17. `"$JAVA_HOME/bin/java" -ea -cp "$tmp/out:$cpbase" com.reflect.launcher.Smoke` passed SDK_INT 30 and 35 probe logging, registration, recovery and paired session checks. These temporary fixtures are not part of the committed suites. Rechecked 12 procedure blocks with `bash -n`, APK label filter and mock shell outcomes for absent PID, present PID, offline transport and command failure. No ADB or Android runtime execution.
 - Provisional stop behavior, Recents/shade, lock timing, configuration flags, launcher visibility, list performance, actual launching and recovery require owner C12 evidence. All 20 physical scenarios remain pending. No experimental observations.
 
-### Fresh external verifier assignment
+### Fresh external verifier assignment (completed)
 
 Use a fresh reviewer who did not author this candidate. Work read-only in `/home/muzammilck/Projects/reflect`. Review exactly `cb815a7cb05b82dea74ae70946061c912913f5be` against `b82b9021b19cef07cfba856c8c5e9cad0620a5bf` and the APK hash above. The later state-only commit records this assignment. Read docs/STATE.md first, AGENTS.md, docs/spec.md §§1–4 and applicable §§7–8, docs/context.md and all four Build 002 TASK.md records. Use the original contracts plus the explicit integration corrections.
 
 Inspect the actual diff and evidence. Check departures and same-process recreation, timestamp ties and exit IDs, lock and ambiguity handling, actual callback wiring, stale refresh and click invalidation, list stability, explicit request/result pairing, recovery parity, APK manifest, privacy and the owner procedure. Distinguish static review, synthetic checks and pending C12 evidence. Use only local non-sensitive material. No edits, commits, builds that overwrite the candidate, device commands, network or raw data. Return severity, file and line, reproduction or evidence, unrun checks and a recommendation on supervised C12 readiness. Do not fix, approve the gate or start collection.
+
+## 2026-12-25 — Build 002 independent review received
+
+- Owner supplied the read-only report on `cb815a7`. It confirms the APK, scope, privacy, recovery order, three standalone JVM suites and shell syntax. No blocking findings. Codex rechecked `sha256sum` against the recorded APK hash, `git diff --check b82b902 cb815a7`, the state-only delta at `8822600` and all seven sibling worktrees with `git worktree list` and `git status --short --branch`. All present and clean. No rebuild, device access or collection.
+- Preserve the reviewed APK for supervised diagnostics only, pending owner authorization. F1 means a staleInstance gap can carry an unrelated session ID. Exclude that field from association. F2–F5 cover destroy without stop, lagging or unavailable focus, missed wake signals and unlogged configuration flags. Record ambiguity and unknown IDs, never infer continuity from them. A configuration flag cannot be established directly from this APK's logs.
+- F6–F8 cover slow list loads and full rebind cost, gaps in automated coverage and checklist clarity. Check obsolete row taps during refresh, launch result vs actual opening, and lock vs stopped exits. In C12-18 an empty second pidof with status 1 can be expected after a kill. Require a confirmed PID change and working ADB. Follow Step 8 separately for shutdown. Reassess findings with owner evidence. Any changed candidate requires independent re-review.
 
 ## Append future entries
 
