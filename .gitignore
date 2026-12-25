@@ -1,0 +1,16 @@
+# Personal device traces and experiment data — never commit or upload.
+reflect-home-probe*.log
+*.csv
+exports/
+
+# Local tooling and build outputs
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+*.apk
+*.log

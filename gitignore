@@ -1,0 +1,4 @@
+# Personal device traces and experiment data — never commit or upload.
+reflect-home-probe*.log
+*.csv
+exports/
