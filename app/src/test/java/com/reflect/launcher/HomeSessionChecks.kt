@@ -1,27 +1,34 @@
 package com.reflect.launcher
 
 /** Synthetic JVM checks. Each fixture owns a separate simulated process. */
-private class Visit(private val pid: Int = 77) {
-    val sessions = HomeSession()
+private class Visit(private val pid: Int = 77, processRunId: String? = null) {
+    val sessions = if (processRunId == null) HomeSession() else HomeSession(processRunId = processRunId)
     var instance = 1
     val id get() = sessions.currentSessionId(instance)
     val events = mutableListOf<String>()
+    val outputs = mutableListOf<SessionObservationResult>()
     var time = 100L
+
+    fun key(seq: Long) = "${sessions.processRunId}:$seq"
 
     fun send(
         event: String, value: Boolean? = null, focus: Boolean? = true,
         interactive: Boolean? = true, keyguard: Boolean? = false, device: Boolean? = false,
-        changing: Boolean = false, source: Int = instance
+        changing: Boolean = false, source: Int = instance, finishing: Boolean = false,
+        timezoneId: String = "UTC", utcOffsetMs: Int = 0, bootCount: Int? = null
     ): String? {
         time++
         val observation = HomeSession.Observation(
-            event, value, 9000L + time, time, pid, source, focus, interactive, keyguard, device, changing
+            event, value, 9000L + time, time, pid, source, focus, interactive, keyguard, device,
+            changing, finishing, timezoneId, utcOffsetMs, bootCount
         )
-        return sessions.observe(observation)?.also { line ->
-            check("wallMs=${time + 9000} elapsedRealtimeMs=$time" in line) { line }
-            check("pid=$pid instanceId=$source " in line) { line }
-            events.add(line)
-        }
+        val result = sessions.observeEvent(observation) ?: return null
+        outputs.add(result)
+        val line = result.diagnostic ?: return null
+        check("wallMs=${time + 9000} elapsedRealtimeMs=$time" in line) { line }
+        check("pid=$pid instanceId=$source " in line) { line }
+        events.add(line)
+        return line
     }
 
     fun create() {
@@ -36,13 +43,17 @@ private class Visit(private val pid: Int = 77) {
         check(send("onTopResumedActivityChanged", true, focus = false) == null)
         check(id == null)
         check(send("onWindowFocusChanged", true, focus = false) ==
-            "event=homeEntry pid=$pid instanceId=$instance wallMs=${9000 + time} elapsedRealtimeMs=$time sessionId=$expected")
+            "event=homeEntry pid=$pid instanceId=$instance wallMs=${9000 + time} elapsedRealtimeMs=$time " +
+            "sessionId=$expected sessionKey=${key(expected)}")
         check(id == expected)
+        check(sessions.currentSessionKey(instance) == key(expected))
     }
 
     fun expectExit(line: String?, expected: Long, reason: String) {
         check(line?.startsWith("event=homeExit ") == true &&
-            line.endsWith("sessionId=$expected reason=$reason")) { "Unexpected exit $line" }
+            line.endsWith("sessionId=$expected sessionKey=${key(expected)} reason=$reason")) {
+            "Unexpected exit $line"
+        }
         check(id == null)
     }
 }
@@ -97,17 +108,100 @@ fun main() {
             val old = instance
             send("onPause")
             check(send("onStop", changing = true) == null)
-            check(send("onDestroy")?.endsWith("reason=receiverDetached") == true)
+            // F2: a configuration-change onDestroy carries changingConfigurations=true
+            // and preserves the visit with a receiverDetached gap.
+            check(send("onDestroy", changing = true)?.endsWith("reason=receiverDetached") == true)
+            val detached = outputs.last().boundaryEvent as SessionBoundaryEvent.Gap
+            check(detached.code == SessionGapCodes.RECEIVER_DETACHED &&
+                detached.sessionSeq == 1L && detached.sessionKey == key(1))
             instance++
             check(send("onCreate") == null && id == null)
             check(send("onStart") == null)
             check(send("onResume") == null && id == 1L)
-            check(send("onStop", source = old)?.endsWith("reason=staleInstance") == true)
+            // F1: staleInstance gap carries no sessionId/sessionKey even while visit 1 is active.
+            val stale = send("onStop", source = old)
+            check(stale != null && stale.endsWith("reason=staleInstance")) { "Unexpected stale gap $stale" }
+            check("sessionId=" !in stale && "sessionKey=" !in stale) { "Stale gap leaked a session: $stale" }
+            val staleGap = outputs.last().boundaryEvent as SessionBoundaryEvent.Gap
+            check(staleGap.code == SessionGapCodes.STALE_INSTANCE &&
+                staleGap.sessionSeq == null && staleGap.sessionKey == null)
             check(id == 1L && sessions.currentSessionId(old) == null)
         }
         check(events.count { it.startsWith("event=homeEntry ") } == 1)
         check(events.none { it.startsWith("event=homeExit ") })
     }
+
+    // F2: non-configuration onDestroy without a prior onStop closes the visit and
+    // leaves no ghost visit for the next instance.
+    with(Visit()) {
+        create()
+        enter(1)
+        val line = send("onDestroy", finishing = true)
+        val exitLine = line ?: error("Missing destroyedWithoutStop exit")
+        check(exitLine.startsWith("event=homeExit ")) { exitLine }
+        check(exitLine.endsWith("reason=destroyedWithoutStop")) { exitLine }
+        check("sessionId=1 sessionKey=${key(1)}" in exitLine) { exitLine }
+        check(id == null)
+        val exit = outputs.last().boundaryEvent as SessionBoundaryEvent.Exit
+        check(exit.terminationReason == SessionTerminationReasons.DESTROYED_WITHOUT_STOP)
+        check(exit.sessionSeq == 1L && exit.sessionKey == key(1))
+        check(exit.exitInstanceId == 1)
+        instance = 2
+        check(send("onCreate", focus = false) == null && id == null)
+        enter(2)
+        check(events.count { it.startsWith("event=homeExit ") } == 1)
+        check(events.count { it.startsWith("event=homeEntry ") } == 2)
+    }
+
+    // F4: USER_PRESENT clears screenOff on explicit unlock even when SCREEN_ON was missed.
+    with(Visit()) {
+        create()
+        enter(1)
+        check(send("SCREEN_OFF")?.endsWith("reason=screenOffWithoutLockEvidence") == true)
+        check(events.none { it.startsWith("event=homeExit ") })
+        check(id == null)
+        // USER_PRESENT while still non-interactive emits no entry but clears screenOff.
+        check(send("USER_PRESENT", interactive = false) == null && id == null)
+        // A later focus change with interactive=true resumes the visit without onResume clearing screenOff.
+        check(send("onWindowFocusChanged", true, interactive = true, focus = false) == null && id == 1L)
+        expectExit(send("onStop"), 1, "stopped")
+        val exit = outputs.last().boundaryEvent as SessionBoundaryEvent.Exit
+        check(exit.gapFlags == listOf(SessionGapCodes.SCREEN_OFF_WITHOUT_LOCK_EVIDENCE))
+    }
+
+    // F4: SCREEN_ON alone never creates or resumes a Home entry.
+    with(Visit()) {
+        create()
+        enter(1)
+        check(send("SCREEN_OFF")?.endsWith("reason=screenOffWithoutLockEvidence") == true)
+        check(send("SCREEN_ON") == null && id == null)
+        check(id == null)
+    }
+
+    // F5: configuration and finish flags propagate through Observation and the raw line helper.
+    val observation = HomeSession.Observation(
+        "onStop", null, 1L, 2L, 3, 4, true, true, false, false,
+        changingConfigurations = true, isFinishing = true,
+        timezoneId = "Asia/Karachi", utcOffsetMs = 18_000_000, bootCount = 5
+    )
+    check(observation.changingConfigurations && observation.isFinishing)
+    check(observation.timezoneId == "Asia/Karachi" &&
+        observation.utcOffsetMs == 18_000_000 && observation.bootCount == 5)
+    val stopLine = formatRawEventLine(
+        10L, 20L, 30, 40, "onStop", null, true, false, false, false,
+        changingConfigurations = true, isFinishing = false
+    )
+    check(stopLine.endsWith("changingConfigurations=true isFinishing=false")) { stopLine }
+    val destroyLine = formatRawEventLine(
+        10L, 20L, 30, 40, "onDestroy", null, true, false, false, false,
+        changingConfigurations = false, isFinishing = true
+    )
+    check(destroyLine.endsWith("changingConfigurations=false isFinishing=true")) { destroyLine }
+    val resumeLine = formatRawEventLine(
+        10L, 20L, 30, 40, "onResume", null, true, true, false, false,
+        changingConfigurations = false, isFinishing = false
+    )
+    check("changingConfigurations" !in resumeLine && "isFinishing" !in resumeLine) { resumeLine }
 
     with(Visit()) {
         create()
@@ -131,5 +225,63 @@ fun main() {
             check(events.none { it.startsWith("event=homeExit ") })
         }
     }
+
+    // Durable process-scoped IDs: distinct processRunId and sessionKey even at sessionSeq 1.
+    val generatedA = generateProcessRunId()
+    val generatedB = generateProcessRunId()
+    check(generatedA.isNotBlank() && generatedB.isNotBlank() && generatedA != generatedB)
+
+    var keyA: String? = null
+    with(Visit(processRunId = generateProcessRunId { "run-a" })) {
+        create()
+        enter(1)
+        keyA = sessions.currentSessionKey(instance)
+        check(sessions.processRunId == "run-a" && keyA == "run-a:1")
+    }
+    var keyB: String? = null
+    with(Visit(processRunId = generateProcessRunId { "run-b" })) {
+        create()
+        enter(1)
+        keyB = sessions.currentSessionKey(instance)
+        check(sessions.processRunId == "run-b" && keyB == "run-b:1")
+    }
+    check(keyA != null && keyB != null && keyA != keyB)
+
+    // Large wall-clock jump does not collide or crash.
+    with(Visit(processRunId = "run-clock")) {
+        create()
+        time = 1_700_000_000_000L
+        enter(1)
+        expectExit(send("onStop"), 1, "stopped")
+    }
+
+    // Timezone/offset/nullable bootCount are preserved; a no-selection visit emits Entry and Exit.
+    with(Visit(processRunId = "run-meta")) {
+        create()
+        check(send("onStart", focus = false, timezoneId = "Asia/Karachi",
+            utcOffsetMs = 18_000_000, bootCount = 5) == null)
+        check(send("onNewIntent", focus = false) == null)
+        check(send("onResume", focus = false) == null)
+        check(send("onTopResumedActivityChanged", true, focus = false) == null)
+        check(send("onWindowFocusChanged", true, focus = false,
+            timezoneId = "Asia/Karachi", utcOffsetMs = 18_000_000, bootCount = 5) != null)
+        val entry = outputs.last().boundaryEvent as SessionBoundaryEvent.Entry
+        check(entry.sessionSeq == 1L && entry.sessionKey == "run-meta:1")
+        check(entry.processRunId == "run-meta" && entry.entryInstanceId == instance)
+        check(entry.timezoneId == "Asia/Karachi" &&
+            entry.utcOffsetMs == 18_000_000 && entry.bootCount == 5)
+        val exitLine = send("onStop", timezoneId = "Asia/Karachi",
+            utcOffsetMs = 18_000_000, bootCount = null)
+        check(exitLine?.endsWith("reason=stopped") == true)
+        val exit = outputs.last().boundaryEvent as SessionBoundaryEvent.Exit
+        check(exit.sessionSeq == 1L && exit.sessionKey == "run-meta:1")
+        check(exit.terminationReason == SessionTerminationReasons.STOPPED)
+        check(exit.timezoneId == "Asia/Karachi" &&
+            exit.utcOffsetMs == 18_000_000 && exit.bootCount == null)
+        check(exit.gapFlags.isEmpty())
+        check(outputs.count { it.boundaryEvent is SessionBoundaryEvent.Entry } == 1)
+        check(outputs.count { it.boundaryEvent is SessionBoundaryEvent.Exit } == 1)
+    }
+
     println("HomeSessionChecks: PASS")
 }
