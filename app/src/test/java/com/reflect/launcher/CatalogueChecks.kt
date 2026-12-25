@@ -1,0 +1,674 @@
+package com.reflect.launcher
+
+private fun requireCheck(condition: Boolean, message: () -> String) {
+    if (!condition) {
+        throw AssertionError(message())
+    }
+}
+
+private fun scan(
+    wallMs: Long,
+    elapsedMs: Long,
+    profiles: List<ProfileScanOutcome>,
+    profilesAvailable: Boolean = true,
+    forceSnapshot: Boolean = false,
+    timezoneId: String = "Asia/Kolkata",
+    utcOffsetMs: Int = 19_800_000,
+    bootCount: Int? = 7,
+): CatalogueScanInput = CatalogueScanInput(
+    effectiveWallMs = wallMs,
+    effectiveElapsedRealtimeMs = elapsedMs,
+    timezoneId = timezoneId,
+    utcOffsetMs = utcOffsetMs,
+    bootCount = bootCount,
+    profilesAvailable = profilesAvailable,
+    profiles = profiles,
+    forceSnapshot = forceSnapshot,
+)
+
+private fun entry(
+    pkg: String,
+    cls: String,
+    label: String?,
+    serial: Long? = 0L,
+): RawCatalogueEntry = RawCatalogueEntry(
+    packageName = pkg,
+    className = cls,
+    userSerial = serial,
+    rawLabel = label,
+)
+
+private fun checkAppIdFormatAndSerialNormalization() {
+    requireCheck(CatalogueLogic.buildAppId("com.example.a", "com.example.a.Main", 0L) == "com.example.a/com.example.a.Main@u0") {
+        "Expected @u0 app_id"
+    }
+    requireCheck(CatalogueLogic.buildAppId("com.example.a", "com.example.a.Main", 10L) == "com.example.a/com.example.a.Main@u10") {
+        "Expected @u10 app_id"
+    }
+    requireCheck(CatalogueLogic.buildAppId("com.example.a", "com.example.a.Main", null) == "com.example.a/com.example.a.Main@u_unknown") {
+        "Null serial must map to @u_unknown"
+    }
+    requireCheck(CatalogueLogic.buildAppId("com.example.a", "com.example.a.Main", -1L) == "com.example.a/com.example.a.Main@u_unknown") {
+        "Negative serial must map to @u_unknown"
+    }
+    requireCheck(CatalogueLogic.normalizeUserSerial(-5L) == null) {
+        "Negative serial must normalize to null"
+    }
+}
+
+private fun checkInitialAddedUpdatedRemovedAndNoOp() {
+    val history = ArrayList<CatalogueEntryRecord>()
+
+    // Scan 1: INITIAL
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.z", "com.example.z.Main", "zeta"),
+                        entry("com.example.a", "com.example.a.Main", "Alpha"),
+                        entry("com.example.m", "com.example.m.Main", "Middle"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d1.catalogueSeq == 1L && d1.changed && !d1.hasGap) { "Expected INITIAL seq=1 with no gap" }
+    requireCheck(d1.rows.size == 3) { "Expected 3 INITIAL rows, got ${d1.rows.size}" }
+    requireCheck(d1.rows.all { it.changeType == CatalogueLogic.CHANGE_INITIAL && it.isLaunchable == 1 }) {
+        "All seq=1 rows must be INITIAL with isLaunchable=1"
+    }
+    requireCheck(d1.rows.map { it.historicalLabel } == listOf("Alpha", "Middle", "zeta")) {
+        "Expected case-insensitive alphabetical ordering, got ${d1.rows.map { it.historicalLabel }}"
+    }
+    requireCheck(d1.rows.all { it.bootCount == 7 && it.timezoneId == "Asia/Kolkata" && it.utcOffsetMs == 19_800_000 }) {
+        "Metadata fields must propagate to rows"
+    }
+    history.addAll(d1.rows)
+
+    // Scan 2: unchanged no-op (no spurious seq bump)
+    val d2 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.a", "com.example.a.Main", "Alpha"),
+                        entry("com.example.m", "com.example.m.Main", "Middle"),
+                        entry("com.example.z", "com.example.z.Main", "zeta"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d2.catalogueSeq == null && d2.rows.isEmpty() && !d2.changed && !d2.hasGap) {
+        "Unchanged scan must emit zero rows and not bump catalogueSeq"
+    }
+
+    // Scan 3: ADDED + UPDATED (label rename) + REMOVED
+    val d3 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 3_000L,
+            elapsedMs = 300L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.a", "com.example.a.Main", "Alpha Renamed"),
+                        entry("com.example.b", "com.example.b.Main", "Beta"),
+                        entry("com.example.z", "com.example.z.Main", "zeta"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d3.catalogueSeq == 2L && d3.changed && !d3.hasGap) { "Expected diff seq=2" }
+    requireCheck(d3.rows.size == 3) { "Expected 3 delta rows, got ${d3.rows.size}" }
+    val byPkg = d3.rows.associateBy { it.packageName }
+    requireCheck(byPkg["com.example.a"]?.changeType == CatalogueLogic.CHANGE_UPDATED && byPkg["com.example.a"]?.historicalLabel == "Alpha Renamed" && byPkg["com.example.a"]?.isLaunchable == 1) {
+        "Expected UPDATED Alpha Renamed"
+    }
+    requireCheck(byPkg["com.example.b"]?.changeType == CatalogueLogic.CHANGE_ADDED && byPkg["com.example.b"]?.isLaunchable == 1) {
+        "Expected ADDED Beta"
+    }
+    requireCheck(byPkg["com.example.m"]?.changeType == CatalogueLogic.CHANGE_REMOVED && byPkg["com.example.m"]?.isLaunchable == 0 && byPkg["com.example.m"]?.historicalLabel == "Middle") {
+        "Expected REMOVED Middle with isLaunchable=0"
+    }
+    history.addAll(d3.rows)
+
+    // Scan 4: re-add previously removed app
+    val d4 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 4_000L,
+            elapsedMs = 400L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.a", "com.example.a.Main", "Alpha Renamed"),
+                        entry("com.example.b", "com.example.b.Main", "Beta"),
+                        entry("com.example.m", "com.example.m.Main", "Middle"),
+                        entry("com.example.z", "com.example.z.Main", "zeta"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d4.catalogueSeq == 3L && d4.rows.size == 1 && d4.rows[0].changeType == CatalogueLogic.CHANGE_ADDED) {
+        "Re-added app must emit ADDED"
+    }
+}
+
+private fun checkDuplicateLabelsAndMissingLabelAndUnknownSerial() {
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = emptyList(),
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            bootCount = null,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", 0L),
+                        entry("com.example.one", "com.example.one.Alt", "Notes", 0L),
+                        entry("com.example.two", "com.example.two.Main", "Notes", 0L),
+                        entry("com.example.blank", "com.example.blank.Main", "   ", 0L),
+                        entry("com.example.null", "com.example.null.Main", null, 0L),
+                    ),
+                ),
+                ProfileScanOutcome(
+                    userSerial = 10L,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", 10L),
+                    ),
+                ),
+                ProfileScanOutcome(
+                    userSerial = null,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", null),
+                        entry("com.example.neg", "com.example.neg.Main", "", -3L),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    requireCheck(d1.rows.size == 8) { "All 8 distinct identities must be preserved, got ${d1.rows.size}" }
+    requireCheck(d1.rows.map { it.appId }.toSet().size == 8) { "All 8 app_ids must be unique" }
+    requireCheck(d1.rows.all { it.bootCount == null }) { "Nullable bootCount must remain null" }
+
+    val notesOrder = d1.rows.filter { it.historicalLabel == "Notes" }.map { it.appId }
+    requireCheck(
+        notesOrder == listOf(
+            "com.example.one/com.example.one.Alt@u0",
+            "com.example.one/com.example.one.Main@u0",
+            "com.example.one/com.example.one.Main@u10",
+            "com.example.one/com.example.one.Main@u_unknown",
+            "com.example.two/com.example.two.Main@u0",
+        ),
+    ) {
+        "Unexpected tie-break order for duplicate Notes label: $notesOrder"
+    }
+
+    val blankRow = d1.rows.single { it.packageName == "com.example.blank" }
+    requireCheck(blankRow.historicalLabel == "com.example.blank" && blankRow.gapNote == CatalogueLogic.GAP_MISSING_LABEL) {
+        "Blank label must fall back to packageName with missingLabel gap: $blankRow"
+    }
+
+    val nullLabelRow = d1.rows.single { it.packageName == "com.example.null" }
+    requireCheck(nullLabelRow.historicalLabel == "com.example.null" && nullLabelRow.gapNote == CatalogueLogic.GAP_MISSING_LABEL) {
+        "Null label must fall back to packageName with missingLabel gap: $nullLabelRow"
+    }
+
+    val unknownSerialRow = d1.rows.single { it.appId == "com.example.one/com.example.one.Main@u_unknown" }
+    requireCheck(unknownSerialRow.userSerial == null && unknownSerialRow.gapNote == CatalogueLogic.GAP_PROFILE_SERIAL_UNKNOWN) {
+        "Unknown serial must remain null (never 0) with profileSerialUnknown: $unknownSerialRow"
+    }
+
+    val negAndEmptyRow = d1.rows.single { it.packageName == "com.example.neg" }
+    requireCheck(
+        negAndEmptyRow.userSerial == null &&
+            negAndEmptyRow.appId == "com.example.neg/com.example.neg.Main@u_unknown" &&
+            negAndEmptyRow.historicalLabel == "com.example.neg" &&
+            negAndEmptyRow.gapNote == "${CatalogueLogic.GAP_MISSING_LABEL},${CatalogueLogic.GAP_PROFILE_SERIAL_UNKNOWN}",
+    ) {
+        "Negative serial + empty label must emit both gap notes: $negAndEmptyRow"
+    }
+
+    // Re-scanning identical missing-label entry must NOT emit a spurious UPDATED.
+    val dNoOp = CatalogueLogic.diffCatalogue(
+        previousHistory = d1.rows,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            bootCount = null,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", 0L),
+                        entry("com.example.one", "com.example.one.Alt", "Notes", 0L),
+                        entry("com.example.two", "com.example.two.Main", "Notes", 0L),
+                        entry("com.example.blank", "com.example.blank.Main", "", 0L),
+                        entry("com.example.null", "com.example.null.Main", null, 0L),
+                    ),
+                ),
+                ProfileScanOutcome(
+                    userSerial = 10L,
+                    entries = listOf(entry("com.example.one", "com.example.one.Main", "Notes", 10L)),
+                ),
+                ProfileScanOutcome(
+                    userSerial = null,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", null),
+                        entry("com.example.neg", "com.example.neg.Main", null, -1L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(dNoOp.rows.isEmpty() && dNoOp.catalogueSeq == null) { "Expected no-op after identical missing labels" }
+
+    // Gaining a real label later emits UPDATED with null gapNote.
+    val dLabelFound = CatalogueLogic.diffCatalogue(
+        previousHistory = d1.rows,
+        scan = scan(
+            wallMs = 3_000L,
+            elapsedMs = 300L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.one", "com.example.one.Main", "Notes", 0L),
+                        entry("com.example.one", "com.example.one.Alt", "Notes", 0L),
+                        entry("com.example.two", "com.example.two.Main", "Notes", 0L),
+                        entry("com.example.blank", "com.example.blank.Main", "Blank Now Named", 0L),
+                        entry("com.example.null", "com.example.null.Main", null, 0L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(dLabelFound.rows.size == 1) { "Only renamed blank entry should emit (other profiles omitted, never removed)" }
+    requireCheck(
+        dLabelFound.rows[0].changeType == CatalogueLogic.CHANGE_UPDATED &&
+            dLabelFound.rows[0].historicalLabel == "Blank Now Named" &&
+            dLabelFound.rows[0].gapNote == null,
+    ) {
+        "Expected clean UPDATED row when label becomes available"
+    }
+}
+
+private fun checkPartialProfileFailureAndUnavailableProfilesNeverRemoveApps() {
+    val history = ArrayList<CatalogueEntryRecord>()
+
+    // First scan fails completely (profilesUnavailable)
+    val dFail0 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(wallMs = 500L, elapsedMs = 50L, profilesAvailable = false, profiles = emptyList()),
+    )
+    requireCheck(dFail0.catalogueSeq == 1L && dFail0.hasGap && !dFail0.changed) { "Expected GAP on initial unavailable scan" }
+    requireCheck(
+        dFail0.rows.size == 1 &&
+            dFail0.rows[0].changeType == CatalogueLogic.CHANGE_GAP &&
+            dFail0.rows[0].appId == CatalogueLogic.GAP_APP_ID &&
+            dFail0.rows[0].packageName == "" &&
+            dFail0.rows[0].className == "" &&
+            dFail0.rows[0].historicalLabel == "" &&
+            dFail0.rows[0].isLaunchable == null &&
+            dFail0.rows[0].gapNote == CatalogueLogic.GAP_PROFILES_UNAVAILABLE,
+    ) {
+        "Unexpected GAP row shape: ${dFail0.rows}"
+    }
+    history.addAll(dFail0.rows)
+
+    val beforeInitial = CatalogueLogic.reconstructAtWallMsWithStatus(history, 500L)
+    requireCheck(beforeInitial.candidates.isEmpty() && beforeInitial.status == CatalogueLogic.STATUS_NO_CATALOGUE_AT_TIME) {
+        "GAP-only history must report noCatalogueAtTime"
+    }
+
+    // First readable scan must still emit INITIAL.
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.p0a", "com.example.p0a.Main", "P0A", 0L),
+                        entry("com.example.p0b", "com.example.p0b.Main", "P0B", 0L),
+                    ),
+                ),
+                ProfileScanOutcome(
+                    userSerial = 10L,
+                    entries = listOf(
+                        entry("com.example.w1", "com.example.w1.Main", "Work1", 10L),
+                        entry("com.example.w2", "com.example.w2.Main", "Work2", 10L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d1.catalogueSeq == 2L && d1.rows.all { it.changeType == CatalogueLogic.CHANGE_INITIAL }) {
+        "First readable scan after initial GAP must emit INITIAL"
+    }
+    history.addAll(d1.rows)
+
+    // Profile 0 readable (p0b removed, p0c added); Profile 10 FAILS; unknown profile FAILS.
+    val d2 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.p0a", "com.example.p0a.Main", "P0A", 0L),
+                        entry("com.example.p0c", "com.example.p0c.Main", "P0C", 0L),
+                    ),
+                ),
+                ProfileScanOutcome(userSerial = 10L, readSucceeded = false),
+                ProfileScanOutcome(userSerial = null, readSucceeded = false),
+            ),
+        ),
+    )
+    requireCheck(d2.catalogueSeq == 3L && d2.hasGap && d2.changed) { "Expected partial-failure diff with GAP and changes" }
+    requireCheck(d2.rows.none { it.userSerial == 10L && it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "CRITICAL: failed profile 10 must NEVER emit REMOVED rows"
+    }
+    val removed = d2.rows.filter { it.changeType == CatalogueLogic.CHANGE_REMOVED }
+    val added = d2.rows.filter { it.changeType == CatalogueLogic.CHANGE_ADDED }
+    val gaps = d2.rows.filter { it.changeType == CatalogueLogic.CHANGE_GAP }
+    requireCheck(removed.map { it.packageName } == listOf("com.example.p0b")) { "Expected only p0b removed" }
+    requireCheck(added.map { it.packageName } == listOf("com.example.p0c")) { "Expected only p0c added" }
+    requireCheck(
+        gaps.map { it.gapNote }.toSet() == setOf(
+            "profileReadFailed:10",
+            "profileReadFailed:unknown",
+        ),
+    ) {
+        "Expected exact profileReadFailed GAP notes, got ${gaps.map { it.gapNote }}"
+    }
+    requireCheck(gaps.all { it.isLaunchable == null && it.appId == CatalogueLogic.GAP_APP_ID }) {
+        "GAP rows must have isLaunchable=null and appId=__gap__"
+    }
+    history.addAll(d2.rows)
+
+    // Reconstructed state must still contain Work1 and Work2!
+    val recAfterPartial = CatalogueLogic.reconstructAtSeqWithStatus(history, 3L)
+    requireCheck(recAfterPartial.status == CatalogueLogic.STATUS_OK_WITH_GAPS) { "Expected okWithGaps status" }
+    requireCheck(
+        recAfterPartial.candidates.map { it.packageName } == listOf(
+            "com.example.p0a",
+            "com.example.p0c",
+            "com.example.w1",
+            "com.example.w2",
+        ),
+    ) {
+        "Work apps must remain preserved after failed read: ${recAfterPartial.candidates.map { it.packageName }}"
+    }
+
+    // Empty profiles list must emit profilesUnavailable and preserve all apps.
+    val dEmpty = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(wallMs = 2_500L, elapsedMs = 250L, profiles = emptyList()),
+    )
+    requireCheck(dEmpty.rows.size == 1 && dEmpty.rows[0].gapNote == CatalogueLogic.GAP_PROFILES_UNAVAILABLE) {
+        "Empty profile list must emit profilesUnavailable GAP"
+    }
+    requireCheck(dEmpty.rows.none { it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "Empty profile list must NEVER mark apps REMOVED"
+    }
+    history.addAll(dEmpty.rows)
+
+    // Cleanly reading profile 10 with zero entries DOES remove Work1 and Work2.
+    val dCleanEmptyP10 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 3_000L,
+            elapsedMs = 300L,
+            profiles = listOf(
+                ProfileScanOutcome(userSerial = 10L, entries = emptyList(), readSucceeded = true),
+            ),
+        ),
+    )
+    requireCheck(
+        dCleanEmptyP10.rows.size == 2 &&
+            dCleanEmptyP10.rows.all { it.changeType == CatalogueLogic.CHANGE_REMOVED && it.userSerial == 10L },
+    ) {
+        "Cleanly enumerated empty profile 10 must remove its prior entries without touching profile 0"
+    }
+}
+
+private fun checkPointInTimeReconstructionZeroFutureLeakage() {
+    val history = ArrayList<CatalogueEntryRecord>()
+
+    // seq 1 @ wall=10_000: Alpha, Beta
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 10_000L,
+            elapsedMs = 1_000L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.alpha", "com.example.alpha.Main", "Alpha", 0L),
+                        entry("com.example.beta", "com.example.beta.Main", "Beta", 0L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(d1.rows)
+
+    // seq 2 @ wall=20_000: Alpha renamed to "Alpha v2", Beta removed, Gamma added
+    val d2 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 20_000L,
+            elapsedMs = 2_000L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.alpha", "com.example.alpha.Main", "Alpha v2", 0L),
+                        entry("com.example.gamma", "com.example.gamma.Main", "Gamma", 0L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(d2.rows)
+
+    // Before INITIAL: strictly empty + noCatalogueAtTime (zero backward leakage!)
+    val beforeSeq = CatalogueLogic.reconstructAtSeqWithStatus(history, 0L)
+    requireCheck(beforeSeq.candidates.isEmpty() && beforeSeq.status == CatalogueLogic.STATUS_NO_CATALOGUE_AT_TIME && beforeSeq.targetSeq == null) {
+        "seq=0 must return empty and noCatalogueAtTime"
+    }
+    val beforeWall = CatalogueLogic.reconstructAtWallMsWithStatus(history, 9_999L)
+    requireCheck(beforeWall.candidates.isEmpty() && beforeWall.status == CatalogueLogic.STATUS_NO_CATALOGUE_AT_TIME && beforeWall.targetSeq == null) {
+        "wallMs before INITIAL must never leak future catalogue"
+    }
+
+    // At seq 1 / wall 10_000..19_999: original labels, Beta present, Gamma absent
+    val atSeq1 = CatalogueLogic.reconstructAtSeq(history, 1L)
+    val atWallExact1 = CatalogueLogic.reconstructAtWallMs(history, 10_000L)
+    val atWallMid = CatalogueLogic.reconstructAtWallMs(history, 19_999L)
+    val expected1 = listOf("Alpha", "Beta")
+    requireCheck(atSeq1.map { it.historicalLabel } == expected1) { "seq=1 leaked future data: $atSeq1" }
+    requireCheck(atWallExact1 == atSeq1) { "wallMs==10_000 must match seq=1" }
+    requireCheck(atWallMid == atSeq1) { "wallMs==19_999 must match seq=1" }
+
+    // At seq 2 / wall 20_000+: renamed label, Beta removed, Gamma present
+    val atSeq2 = CatalogueLogic.reconstructAtSeq(history, 2L)
+    val atWall2 = CatalogueLogic.reconstructAtWallMs(history, 20_000L)
+    val atWallLater = CatalogueLogic.reconstructAtWallMs(history, 99_999L)
+    val expected2 = listOf("Alpha v2", "Gamma")
+    requireCheck(atSeq2.map { it.historicalLabel } == expected2) { "Unexpected seq=2 candidates: $atSeq2" }
+    requireCheck(atWall2 == atSeq2 && atWallLater == atSeq2) { "wallMs >= 20_000 must match seq=2" }
+}
+
+private fun checkSnapshotPreservesUnreadableProfileEntries() {
+    val history = ArrayList<CatalogueEntryRecord>()
+
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.p0old", "com.example.p0old.Main", "P0Old", 0L),
+                    ),
+                ),
+                ProfileScanOutcome(
+                    userSerial = 10L,
+                    entries = listOf(
+                        entry("com.example.w1", "com.example.w1.Main", "Work1", 10L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(d1.rows)
+
+    // Explicit SNAPSHOT after recovery: profile 0 succeeded with P0New, profile 10 failed.
+    val dSnap = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            forceSnapshot = true,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        entry("com.example.p0new", "com.example.p0new.Main", "P0New", 0L),
+                    ),
+                ),
+                ProfileScanOutcome(userSerial = 10L, readSucceeded = false),
+            ),
+        ),
+    )
+    requireCheck(dSnap.rows.any { it.changeType == CatalogueLogic.CHANGE_SNAPSHOT && it.packageName == "com.example.p0new" }) {
+        "Expected SNAPSHOT row for p0new"
+    }
+    requireCheck(dSnap.rows.none { it.userSerial == 10L && it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "SNAPSHOT must not mark unreadable profile 10 entries REMOVED"
+    }
+    history.addAll(dSnap.rows)
+
+    val rec = CatalogueLogic.reconstructAtSeqWithStatus(history, dSnap.catalogueSeq!!)
+    requireCheck(rec.status == CatalogueLogic.STATUS_OK_WITH_GAPS) { "Expected okWithGaps after partial SNAPSHOT" }
+    requireCheck(rec.candidates.map { it.packageName } == listOf("com.example.p0new", "com.example.w1")) {
+        "SNAPSHOT must replace profile 0 cleanly while preserving unreadable profile 10: ${rec.candidates}"
+    }
+}
+
+private fun checkDeterminismAcrossPermutations() {
+    val entriesP0 = listOf(
+        entry("com.example.c", "com.example.c.Main", "Same", 0L),
+        entry("com.example.a", "com.example.a.Main", "same", 0L),
+        entry("com.example.b", "com.example.b.Alt", "Same", 0L),
+        entry("com.example.b", "com.example.b.Main", "Same", 0L),
+    )
+    val entriesP10 = listOf(
+        entry("com.example.a", "com.example.a.Main", "same", 10L),
+        entry("com.example.z", "com.example.z.Main", null, 10L),
+    )
+
+    val forward = CatalogueLogic.diffCatalogue(
+        previousHistory = emptyList(),
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(0L, entriesP0),
+                ProfileScanOutcome(10L, entriesP10),
+                ProfileScanOutcome(20L, readSucceeded = false),
+            ),
+        ),
+    )
+    val reversed = CatalogueLogic.diffCatalogue(
+        previousHistory = emptyList(),
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(20L, readSucceeded = false),
+                ProfileScanOutcome(10L, entriesP10.reversed()),
+                ProfileScanOutcome(0L, entriesP0.reversed()),
+            ),
+        ),
+    )
+    requireCheck(forward.rows == reversed.rows) {
+        "diffCatalogue must be identical regardless of input order"
+    }
+
+    val delta = CatalogueLogic.diffCatalogue(
+        previousHistory = forward.rows,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    0L,
+                    listOf(
+                        entry("com.example.a", "com.example.a.Main", "Renamed A", 0L),
+                        entry("com.example.d", "com.example.d.Main", "Added D", 0L),
+                    ),
+                ),
+            ),
+        ),
+    )
+    val combined = forward.rows + delta.rows
+    val recForwardSeq = CatalogueLogic.reconstructAtSeq(combined, 2L)
+    val recReversedSeq = CatalogueLogic.reconstructAtSeq(combined.reversed(), 2L)
+    requireCheck(recForwardSeq == recReversedSeq) { "reconstructAtSeq must be deterministic across history order" }
+
+    val recForwardWall = CatalogueLogic.reconstructAtWallMs(combined, 2_000L)
+    val recReversedWall = CatalogueLogic.reconstructAtWallMs(combined.reversed(), 2_000L)
+    requireCheck(recForwardWall == recReversedWall) { "reconstructAtWallMs must be deterministic across history order" }
+    requireCheck(recForwardWall == recForwardSeq) { "reconstructAtWallMs and reconstructAtSeq must match at seq 2" }
+}
+
+fun runCatalogueChecks(): Int {
+    val checks = listOf(
+        "appIdFormatAndSerialNormalization" to ::checkAppIdFormatAndSerialNormalization,
+        "initialAddedUpdatedRemovedAndNoOp" to ::checkInitialAddedUpdatedRemovedAndNoOp,
+        "duplicateLabelsAndMissingLabelAndUnknownSerial" to ::checkDuplicateLabelsAndMissingLabelAndUnknownSerial,
+        "partialProfileFailureAndUnavailableProfilesNeverRemoveApps" to ::checkPartialProfileFailureAndUnavailableProfilesNeverRemoveApps,
+        "pointInTimeReconstructionZeroFutureLeakage" to ::checkPointInTimeReconstructionZeroFutureLeakage,
+        "snapshotPreservesUnreadableProfileEntries" to ::checkSnapshotPreservesUnreadableProfileEntries,
+        "determinismAcrossPermutations" to ::checkDeterminismAcrossPermutations,
+    )
+    for ((name, check) in checks) {
+        try {
+            check()
+        } catch (e: Throwable) {
+            throw AssertionError("CatalogueCheck failed [$name]: ${e.message}", e)
+        }
+    }
+    return checks.size
+}
+
+fun main() {
+    val count = runCatalogueChecks()
+    println("CatalogueChecks: PASS ($count checks)")
+}
