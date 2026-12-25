@@ -373,11 +373,68 @@ private fun checkPreviousAppContextResolver() {
     check(verifiedCtx.exclusionPolicyVersion == "1-injected-test")
 }
 
+private fun checkOverlappingBatchClockJumpScope() {
+    // Overlapping batches read back from SQLite (batchOrder == null). Batch 1 has an event
+    // after homeEntry while batch 2 has earlier events; different batches must not be merged
+    // into a false in-stream clock jump.
+    val batch1 = build(
+        rawEvents = listOf(
+            raw(1_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.first", ".Main"),
+            raw(5_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.later", ".Later")
+        ),
+        batchSeq = 1L,
+        startWallMs = 500L,
+        endWallMs = 6_000L,
+        batchOrder = null
+    )
+    val batch2 = build(
+        rawEvents = listOf(
+            raw(1_200L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.second", ".Main"),
+            raw(4_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.later2", ".Later")
+        ),
+        batchSeq = 2L,
+        startWallMs = 1_000L,
+        endWallMs = 6_000L,
+        batchOrder = null
+    )
+    check(batch1.events.map { it.importBatchId }.toSet() == setOf("imp:run1:1"))
+    check(batch2.events.map { it.importBatchId }.toSet() == setOf("imp:run1:2"))
+    check(batch1.events.all { it.batchOrder == null })
+
+    val ctx = UsageImportLogic.resolvePreviousAppContext(
+        events = batch1.events + batch2.events,
+        homeEntryWallMs = 1_500L,
+        usageAccessGranted = true
+    )
+    check(ctx.contextStatus == UsageImportLogic.CTX_RESOLVED) { ctx.contextStatus }
+    check(ctx.prevAppPackage == "com.example.second") { ctx.prevAppPackage ?: "null" }
+    check(ctx.prevAppAgeMs == 300L) { ctx.prevAppAgeMs?.toString() ?: "null" }
+
+    // A genuine within-batch backward jump is still detected even with batchOrder == null.
+    val withinBatchJump = build(
+        rawEvents = listOf(
+            raw(5_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.before", ".Main"),
+            raw(1_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.after", ".Main")
+        ),
+        batchSeq = 3L,
+        batchOrder = null
+    )
+    val jumpCtx = UsageImportLogic.resolvePreviousAppContext(
+        events = withinBatchJump.events,
+        homeEntryWallMs = 1_500L,
+        usageAccessGranted = true
+    )
+    check(jumpCtx.contextStatus == UsageImportLogic.CTX_CLOCK_JUMP)
+    check(jumpCtx.prevAppAgeMs == null)
+    check(jumpCtx.prevAppPackage == "com.example.after")
+}
+
 fun main() {
     checkOverlappingDedupAndSameMsOrdinals()
     checkNullElapsedRealtimeInvariant()
     checkOrderTiesClockJumpGapAndRebootNotes()
     checkDeniedAndPendingAccess()
     checkPreviousAppContextResolver()
+    checkOverlappingBatchClockJumpScope()
     println("UsageImportChecks: PASS")
 }

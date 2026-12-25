@@ -1,34 +1,54 @@
 package com.reflect.launcher
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 
 class HomeActivity : Activity() {
     private lateinit var probe: ProbeLog
     private lateinit var screen: LauncherScreen
+    private lateinit var coordinator: CollectorCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        coordinator = CollectorCoordinator.get(this)
         probe = ProbeLog(this)
+        coordinator.attachProbe(probe)
         probe.record("onCreate")
         probe.register()
-        val launcher = AppLaunch(this)
-        screen = LauncherScreen(this) { component, user ->
-            launcher.select(component, user, probe.currentSessionId)
-        }
+        val launcher = AppLaunch(
+            activity = this,
+            processRunId = ProbeLog.processRunId,
+            onLaunchPersisted = { row -> coordinator.persistLaunchEvent(row) }
+        )
+        screen = LauncherScreen(
+            activity = this,
+            onSelection = { component, user ->
+                launcher.select(component, user, probe.currentSessionId, probe.currentSessionKey)
+            },
+            onOpenUsageAccessSettings = { openUsageAccessSettings() },
+            onImportUsage = { importUsageNow() },
+            onExportCsv = { launchExportTreePicker() }
+        )
         screen.show()
     }
 
     override fun onStart() {
         super.onStart()
         probe.record("onStart")
+        coordinator.startCatalogue()
     }
 
     override fun onResume() {
         super.onResume()
         probe.record("onResume")
         screen.refresh()
+        coordinator.refreshStatus { snapshot ->
+            screen.updateCollectorStatus(formatCollectorStatus(snapshot))
+        }
     }
 
     override fun onPause() {
@@ -39,12 +59,16 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         probe.record("onStop")
+        coordinator.stopCatalogue()
         super.onStop()
     }
 
     override fun onDestroy() {
         probe.record("onDestroy")
+        probe.onBoundaryEvent = null
         probe.unregister()
+        // Process-scoped coordinator stays alive; Activity.onDestroy never awaits termination.
+        coordinator.stopCatalogue()
         screen.close()
         super.onDestroy()
     }
@@ -64,7 +88,66 @@ class HomeActivity : Activity() {
         probe.record("onTopResumedActivityChanged", isTopResumedActivity)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_EXPORT_TREE) return
+        val treeUri = if (resultCode == RESULT_OK) data?.data else null
+        if (treeUri == null) {
+            screen.updateCollectorStatus("Collector status: export cancelled.")
+            return
+        }
+        screen.updateCollectorStatus("Collector status: exporting CSVs…")
+        coordinator.exportAllCsvToTree(treeUri) { snapshot ->
+            screen.updateCollectorStatus(formatCollectorStatus(snapshot))
+        }
+    }
+
+    private fun openUsageAccessSettings() {
+        val opened = try {
+            startActivity(UsageImporter.createUsageAccessSettingsIntent())
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (opened) return
+        try {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Usage access settings unavailable. Use laptop recovery.", Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Usage access settings unavailable. Use laptop recovery.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importUsageNow() {
+        screen.updateCollectorStatus("Collector status: importing usage events…")
+        coordinator.importUsageNow { snapshot ->
+            screen.updateCollectorStatus(formatCollectorStatus(snapshot))
+        }
+    }
+
+    private fun launchExportTreePicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+            startActivityForResult(intent, REQUEST_EXPORT_TREE)
+        } catch (_: ActivityNotFoundException) {
+            screen.updateCollectorStatus("Collector status: export folder picker unavailable.")
+        } catch (_: SecurityException) {
+            screen.updateCollectorStatus("Collector status: export folder picker unavailable.")
+        }
+    }
+
     // Keep both recovery controls available at the root of Home.
     @Deprecated("Home consumes Back")
     override fun onBackPressed() = Unit
+
+    private companion object {
+        const val REQUEST_EXPORT_TREE = 4103
+    }
 }
