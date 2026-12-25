@@ -175,6 +175,217 @@ STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head
 
 Syntax-check every fenced shell block in the new procedure with `bash -n` (do not execute ADB!). Note `:app:testDebugUnitTest` executes `0` JUnit tests. Commit `CollectorIntegrationChecks.kt` first; separately commit the procedure + Wave 2 Progress below. Mark at most **ready for integration**. No device/ADB access, no APK overwrite (`compileDebugKotlin`, not `assembleDebug`), no merge/push, leave worktree intact.
 
+### Build 003 supervised C12 owner procedure (PENDING)
+
+> **STOP — PREREQUISITES:** Run only **after** Wave 2 integration (`agent1-w2` + `agent4-w2`), all 7 standalone JVM suites passing, fresh independent verifier review of the Build 003 candidate commit and APK, and explicit owner authorization. Keep USB connected throughout. Never leave REFLECT as the everyday launcher. **Physical power button is broken:** use Realme's software screen-lock shortcut and double-tap wake; do **NOT** run reboot tests (`C12-20` stays skipped for safety). Collection clock remains **NOT STARTED**.
+
+#### Step 1 · Verify authorized device and stock Home
+
+Confirm USB debugging is enabled, the laptop is authorized, and `adb devices` lists exactly **one** device marked `device`.
+
+```sh
+adb devices
+adb shell getprop ro.product.model
+adb shell getprop ro.build.version.release
+adb shell getprop ro.build.version.sdk
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Record privately outside Git (once Step 4 creates `$trace_dir/notes.txt`): model (expected `RMX2189`), Android version / API (`>= 30`), Realme UI version and RAM (Settings → About phone), current navigation mode, auto-rotate state, font/display size, and exact stock Home component (previously `com.oppo.launcher/.Launcher` — re-verify, do not assume). Do **not** record device serial numbers or screenshots. Stop if multiple devices appear, the device is not the authorized C12, or Home resolution is ambiguous.
+
+#### Step 2 · Audit reviewed Build 003 APK and install while stock Home is active
+
+Set `EXPECTED_SHA256` to the exact Build 003 APK hash reported by the fresh independent verifier before running this check (never guess):
+
+```sh
+APK="app/build/outputs/apk/debug/app-debug.apk"
+BUILD_TOOLS="$HOME/.cache/reflect-build001/sdk/build-tools/34.0.0"
+
+sha256sum "$APK"
+"$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+"$BUILD_TOOLS/aapt2" dump permissions "$APK"
+"$BUILD_TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
+"$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
+```
+
+Verify **every** item before installing:
+- `sha256sum` matches `EXPECTED_SHA256` verbatim.
+- `apksigner verify --verbose` passes v2 signature verification.
+- `aapt2 dump permissions` lists **only** `android.permission.PACKAGE_USAGE_STATS` — zero network, storage, accessibility, notification, or broad package-visibility (`QUERY_ALL_PACKAGES`) permissions.
+- `aapt2 dump xmltree` shows `<queries>` outside `<application>` containing **only** `MAIN` + `LAUNCHER`, a single exported `singleTask` `HomeActivity` (`MAIN` + `HOME` + `DEFAULT`), and **zero** services or static broadcast receivers.
+- `aapt2 dump badging` confirms `com.reflect.launcher`, `versionCode='3'`, `versionName='003'`, and label `REFLECT Data Collector`.
+
+Install/update only while **stock Home** is active:
+
+```sh
+adb install -r "$APK" &&
+  adb shell dumpsys package com.reflect.launcher | grep -m2 -E 'versionCode=|versionName='
+```
+
+Stop immediately on signature mismatch, downgrade error, unexpected permission/component, or install failure. Never uninstall while REFLECT is default Home.
+
+#### Step 3 · Prove external ADB recovery BEFORE switching Home
+
+```sh
+adb shell am start -a android.settings.HOME_SETTINGS
+```
+
+Confirm the Home picker opens visually and lists the verified stock Home component. If `HOME_SETTINGS` fails or opens the wrong screen, run the fallback and navigate to Default apps → Home app:
+
+```sh
+adb shell am start -a android.settings.SETTINGS
+```
+
+Record the working command and tap path in `notes.txt`. Leave **stock Home** selected, press Home, and confirm stock Home both **visually** and via repeated resolver checks (Build 002 observed temporary Realme UI resolver lag after switching — do not treat a single stale read as ground truth, wait briefly and re-verify). Do **not** switch to REFLECT until external recovery is confirmed.
+
+#### Step 4 · Create privacy-safe local capture directory outside Git
+
+In a **second laptop terminal**, create a private temporary directory outside all Git repositories and cloud-sync folders:
+
+```sh
+umask 077
+trace_dir=$(mktemp -d "$HOME/reflect-build003.XXXXXXXX") &&
+  echo "trace_dir=$trace_dir" &&
+  touch "$trace_dir/notes.txt" &&
+  adb logcat -v threadtime -s ReflectHome:I > "$trace_dir/reflect-home-build003.log"
+```
+
+Keep `$trace_dir` (Logcat capture, `notes.txt`, and any copied SAF CSV exports) strictly local and never commit, force-add, push, upload, or share raw contents. Note the initial line count before switching Home so older buffered lines are never mixed with Build 003 actions.
+
+#### Step 5 · Switch default Home to Build 003 and smoke-check
+
+In terminal 1, run the proven recovery command (`HOME_SETTINGS` or `SETTINGS` fallback), select **REFLECT Data Collector**, press Home, and confirm resolution:
+
+```sh
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Smoke-check before running scenarios:
+1. Fixed alphabetical app list renders cleanly and scrolls smoothly; recovery controls stay reachable (including while loading).
+2. Collector controls appear (Usage access Settings route, manual Import, SAF CSV export, non-sensitive summary counts).
+3. Back stays on Home with recovery reachable and does not crash or emit `appTap`/`launchResult`.
+4. Check the last 20 lines of `$trace_dir/reflect-home-build003.log` locally: confirm fresh `ReflectHome` lines appear with expected fields (`changingConfigurations` / `isFinishing` on `onStop`/`onDestroy`) and **zero** app lists, package names, or labels logged to Logcat.
+
+Stop immediately and execute Step 8 if Home is blank, frozen, crashing, recovery fails, or Logcat leaks app inventory.
+
+#### Step 6 · Execute `B03-01`–`B03-12` (checklist above)
+
+Use the `B03-01`–`B03-12` checklist earlier in this `TASK.md` (all currently `PENDING`). Record start/end wall time, scenario ID, nav mode, expected vs observed outcome, and any gap/anomaly in `$trace_dir/notes.txt` using generic labels (`<target-A>`, `<target-B>`, `Settings`) — never personal app names, screenshots, or notification text.
+
+Key Build 003 C12 rules:
+- **Software lock only (`B03-08`):** Use the Realme software screen-lock shortcut and double-tap wake. Do **not** press the broken physical power button or run reboot tests.
+- **Harmless catalogue checks (`B03-05`):** Never edit or uninstall personal daily apps to trigger deltas.
+- **OEM component IDs (`B03-08`):** Capture **actual** Recents, SystemUI, and permission-dialog component IDs locally from your C12 evidence without guessing, noting `unverifiedExclusions` / `EXCLUSION_POLICY_VERSION = "1"`.
+- **SAF CSV export & local parity check (`B03-09`, `B03-10`):** Save all 5 CSVs (`usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, `import_log.csv`) via manual SAF export into a private local folder outside Git (`chmod 700` dir, `600` files) and compare local line/record counts against in-app summary counts (accounting for embedded newlines inside quoted CSV fields — use a proper RFC-4180 parser such as Python's `csv.reader`, not `wc -l`!).
+- **Safe process-kill command (`B03-11` — run ONLY while Settings is foreground, NEVER while REFLECT is visible on screen):**
+
+```sh
+adb shell pidof com.reflect.launcher &&
+  adb shell am kill com.reflect.launcher &&
+  adb shell pidof com.reflect.launcher
+```
+
+Expect the second `pidof` after `am kill` to be empty / exit `1` (background process killed cleanly). Press Home to return to REFLECT, then confirm a new PID (`P2 != P1`) and distinct `processRunId` (`R2 != R1`):
+
+```sh
+adb shell pidof com.reflect.launcher
+```
+
+- **Build 002 carryover (tracked for Build 004, NOT marked passed by Build 003):** Unexecuted Build 002 scenarios `C12-08`–`C12-19` and safety-skipped `C12-20` (reboot test skipped due to broken physical power button) remain open for Build 004.
+
+#### Step 7 · Stop conditions
+
+Stop immediately and run Step 8 if **any** occur:
+- Crash loop, blank/frozen Home, or unresponsive recovery controls.
+- Unexpected Home resolver component after switching.
+- `appTap`/`launchResult` fires for collector buttons, recovery buttons, Back, scrolling, Recents, or notifications.
+- Unexpected permission prompt (network, storage, accessibility, notifications) — only manual Usage access (`ACTION_USAGE_ACCESS_SETTINGS`) is expected when you explicitly open it.
+- Any app list, package name, or label appears in Logcat.
+- USB disconnect while REFLECT is Home (use Settings via shade or reconnect/reauthorize ADB to restore stock Home).
+
+#### Step 8 · Restore stock Home, verify shutdown, and secure local files
+
+1. Run the proven recovery command (`HOME_SETTINGS`, or `SETTINGS` fallback) and select the exact **stock Home** component recorded in Step 1.
+2. Restore any temporarily changed system settings (auto-rotate, font/display size, nav mode).
+3. Press Home and **visually** confirm the stock launcher appears.
+4. Confirm resolver output matches Step 1 (repeat if Realme UI shows transient resolver lag):
+
+```sh
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+5. **Only after both visual confirmation and resolver confirmation**, check whether REFLECT is still running:
+
+```sh
+adb shell pidof com.reflect.launcher
+```
+
+6. If `pidof` prints a PID, open **Settings → Apps → REFLECT Data Collector → Force stop** (only after items 3 and 4 succeed!). On ADB/connection error, mark shutdown **unconfirmed** and reconnect first.
+7. Confirm the remote shell actually executed `pidof`, require `REMOTE_PIDOF_STATUS=1`, `ADB completed remote check`, empty PID output, no errors, and the exact stock Home component:
+
+```sh
+adb shell 'pidof com.reflect.launcher; rc=$?; echo "REMOTE_PIDOF_STATUS=$rc"; test "$rc" = 1' &&
+  echo "ADB completed remote check" &&
+  adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+8. In terminal 2, stop Logcat capture (`Ctrl+C`). Optionally revoke **Usage access** for **REFLECT Data Collector** after testing if not continuing supervised validation. Verify `$trace_dir` and exported CSVs remain strictly local outside Git (`chmod 700` dir, `600` files) and confirm no files are staged in the repo. Restore prior USB debugging settings if finished.
+
+#### Non-sensitive owner reporting template (share summary ONLY)
+
+Never attach or paste raw CSVs, raw Logcat, app inventories, personal package names/labels, screenshots, or device serials.
+
+```text
+REFLECT Build 003 — Supervised C12 Report (non-sensitive summary)
+- Candidate commit / APK SHA-256: <commit> / <sha256>
+- Device / OS / API / RAM / nav mode: RMX2189 / <android> / API <api> / <ram> / <gesture|3-button>
+- Stock Home restored (visual + repeated resolver): YES | NO
+- Shutdown confirmed (REMOTE_PIDOF_STATUS=1 + completion marker): YES | NO
+- Manifest audit (PACKAGE_USAGE_STATS only + MAIN+LAUNCHER queries; 0 services/receivers): PASS | FAIL
+- Schema / export format / exclusion policy versions: 1 / 1 / 1
+- Usage import batch counts (raw / inserted / deduplicated / gap present): <raw> / <ins> / <dedup> / <Y|N>
+- Summary row counts (usage_events / home_sessions / launch_events / catalogue_history / import_log / session_gaps): <u / s / l / c / i / g>
+- CSV export DB-vs-CSV parity (all 5 files, RFC-4180, nulls empty): PASS | FAIL
+- Logcat privacy check (0 app lists/packages/labels): PASS | FAIL
+- Generic targets used: <target-A>, <target-B> (no personal names)
+- B03-01..B03-12 statuses: <ID: PASS|FAIL|PARTIAL|PENDING|N/A per row>
+- Unverified OEM component capture notes (kept generic if sensitive): <count/status>
+- Process restart (P1 != P2, R1 != R2, 0 collisions): PASS | FAIL | INCONCLUSIVE
+- Carryover Build 002 C12-08..C12-19 (open) and C12-20 (skipped — broken power button): CONFIRMED OPEN
+- Usage access revoked post-test: YES | NO
+- Raw captures/CSVs retained strictly local outside Git: YES
+```
+
 ### Wave 2 Progress
 
-Status: assigned (Wave 2 — awaiting owner dispatch).
+- **Status:** ready for integration (Wave 2 complete; awaiting orchestrator integration and fresh independent verifier review).
+- **Branch / worktree:** `reflect/build003/agent4-w2` at `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent4`.
+- **Baseline commit:** `11d903cc89c6e797ef5e6ffa2cb82af27fb65363` (verified branch, HEAD, and clean status before editing).
+- **Implementation commit:** `54be5ce7744c3328047c3f43bcb3a1ffdc3f797c` (`app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt` — committed separately before this documentation commit).
+- **Files changed:**
+  - `app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt` (new, 765 lines; pure Kotlin — imports `java.io.StringWriter` and `java.util.concurrent.atomic.AtomicLong` only, zero Android imports). Exercises the real integrated Wave 1 pipeline across `HomeSession`, `SessionEvents`, `SelectionDispatcher`, `CatalogueLogic`, `UsageImportLogic`, `CollectorSchema`, and `CsvExporter`:
+    1. Multi-session lifecycle (`stopped` tap visit, zero-selection visit, `F1` `staleInstance` with null `sessionKey` and omitted diagnostic IDs, `screenOffWithoutLockEvidence` + `lock` exit, `F4` `USER_PRESENT` after missed `SCREEN_ON`, `F2` `destroyedWithoutStop`, `F5` raw `onStop`/`onDestroy` flags, simulated process restart `run-A` vs `run-B` with distinct `session_id` / `selection_id` and open `exit_* == null` row).
+    2. Failed launch (`targetNotFound`), orphan taps (`session_id = null`), unknown `user_serial = null` (`@u_unknown`), and thrown exception → `requestFailed` without leaking message text.
+    3. Catalogue `INITIAL` → `ADDED` (Unicode) → `UPDATED` (rename) → `REMOVED` → partial-profile `GAP` (`profileReadFailed:10`, zero false `REMOVED` rows) + zero-future-leakage `reconstructAtSeq` / `reconstructAtWallMs` (including empty + `noCatalogueAtTime` before `INITIAL`).
+    4. Single-batch `UsageImportLogic` import (`eventElapsedRealtimeMs == null`, same-ms distinct `dedupKey`s), overlapping re-import `dedupKey` equality + `withPersistenceCounts` invariant, `resolvePreviousAppContext` excluding `com.reflect.launcher` and `com.oppo.launcher/.Launcher` and persisting across lock/unlock, denied usage access (`missingUsageAccess`), and single-batch `clockJump` returning `prevAppAgeMs == null` (cross-batch `inStreamClockJump` deliberately excluded — owned by Wave 2 Agent 1).
+    5. Full 5-file RFC-4180 CSV export (`usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, `import_log.csv`) verifying exact §7 headers, CRLF, special chars (`Notes, "Pro"\nLite`), verbatim Unicode (`Γαμμα — कैलेंडर`), verbatim formula (`"=SUM(1,2)"`), empty unquoted `NULL` fields, `SHA-256` hex, `ExportSummary` v1 parity, tampered-count `ExportParityException`, and stream-vs-expected `ExportParityException`.
+  - `docs/build003/agent4/TASK.md` (appended Build 003 supervised C12 owner procedure Steps 1–8 + non-sensitive reporting template + this Wave 2 Progress section; Wave 1 content preserved verbatim).
+- **Commands and actual results:**
+  - `git rev-parse --abbrev-ref HEAD && git rev-parse HEAD && git status --short --branch` → `reflect/build003/agent4-w2`, `11d903cc89c6e797ef5e6ffa2cb82af27fb65363`, clean (exit 0).
+  - First compile attempt caught Kotlin non-contract smart-cast on `requireCheck` and `fixture.eventRows` typo (`fixture.usageEvents`); fixed immediately without touching any production file.
+  - `export CACHE="$HOME/.cache/reflect-build001" && export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home" && ./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug` → `BUILD SUCCESSFUL in 36s`, `27 actionable tasks: 6 executed, 21 up-to-date` (exit 0; pre-existing `WARNING: platform-tools package is not installed.`). Did **not** run `:app:assembleDebug` so no existing APK was overwritten.
+  - `app/build/reports/lint-results-debug.txt` → `0 errors, 12 warnings` (all 12 pre-existing in `AndroidManifest.xml` and `LauncherScreen.kt`; 0 errors and 0 warnings in `CollectorIntegrationChecks.kt`).
+  - `STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1) && "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CollectorIntegrationChecksKt` → `CollectorIntegrationChecks: PASS (5 checks)` (exit 0).
+  - Import check on `CollectorIntegrationChecks.kt` → only `java.io.StringWriter` and `java.util.concurrent.atomic.AtomicLong` (zero Android imports).
+  - `bash -n` on every fenced `sh` block in the new Build 003 owner procedure → all 12 fenced `sh` blocks passed (`rc=0` each; zero ADB commands executed).
+  - `git diff --cached --name-only && git diff --cached --check && git commit` for `CollectorIntegrationChecks.kt` → `54be5ce7744c3328047c3f43bcb3a1ffdc3f797c` (1 file, 765 insertions, clean check).
+- **Unrun checks / limits:**
+  - `:app:testDebugUnitTest` executes 0 JUnit tests because JUnit is absent in the offline cache.
+  - Cross-batch `inStreamClockJump` in `UsageImportLogic` is intentionally untested here (fixed and tested by parallel Wave 2 Agent 1 in `UsageImportChecks.kt`).
+  - Android runtime behavior (`SQLiteOpenHelper`, `UsageStatsManager`, `LauncherApps.Callback`, SAF CSV export, and UI wiring) awaits Wave 2 Agent 1 integration and supervised C12 testing (`B03-01`–`B03-12` all `PENDING`).
+  - Build 002 `C12-08`–`C12-19` and safety-skipped `C12-20` (broken physical power button) remain open for Build 004.
+  - No device/ADB commands, network access, APK rebuild, production source/manifest/Gradle edits, merge, push, or experiment collection occurred.
+- **Assumptions and handoff notes:**
+  - Owner procedure references `versionCode='3'`, `versionName='003'`, label `REFLECT Data Collector`, and `PACKAGE_USAGE_STATS` only per `docs/STATE.md` Wave 2 contract; verify exact values against `agent1-w2` and the fresh independent verifier report before running Step 2.
+  - Reminder in Step 6: use an RFC-4180 CSV parser (e.g. Python `csv.reader`) for row-count parity rather than `wc -l`, because embedded newlines inside quoted fields span multiple lines.
+- **Blockers:** none for Wave 2 integration.
