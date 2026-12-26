@@ -2,15 +2,14 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3 complete; reverification).
-- Status: **AWAITING_VERIFIER**. Corrected Build 003 candidate `e2db87b8b7ceb732835b91f9af0559ca962866cb`, APK SHA-256 `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb`. All 8 standalone JVM suites, lint (`0 errors, 13 warnings`), signature, permissions, and manifest checks passed. No reverification report yet.
-- Next permitted action: Owner dispatches Codex (fresh read-only reverifier) using the assignment below to verify `e2db87b` against `V01`–`V10` and the 4 additional findings. Orchestrator resumes on a real report. No Build 004, C12 testing, or collection authorized.
-- Current gate: Codex independent reverification of corrected Build 003 candidate `e2db87b` → owner supervised C12 `B03-01`–`B03-12` validation & gate acceptance.
-- Collection clock: NOT STARTED.
+- Owner-authorized stage: **Build 003 — Data Collector**. Codex takes over lead orchestration and integration from Gemini Helium.
+- **AWAITING_VERIFIER** on `main`. The corrected candidate is `bddea9f991bd3a3894dfc2eea0060590a167d921` with APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Build 003 remains blocked pending fresh independent review and the owner gate.
+- Owner's 2026-12-26 instruction in this session explicitly permits Codex to implement, test, integrate and document only these corrections directly on main for this one cycle. This exception to AGENTS.md does not waive fresh non-Codex independent review or authorize C12 testing, Build 004 or collection.
+- The next permitted action is owner handoff to a fresh independent **non-Codex** verifier using the final assignment below. Resume on a real report. Experiment 001 collection is **NOT STARTED**.
 
 ### Build 003 — coordination
 
-- Integration branch `main`. Build 002 closed at `649d5791b622df12c2b24921abf6d02799beceaa` (preserved APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`, still untouched on disk because Wave 1 ran `:app:compileDebugKotlin`, not `:app:assembleDebug`).
+- Integration branch `main`. Build 002 closed at `649d5791b622df12c2b24921abf6d02799beceaa` (Build 002 APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd` at closure). See the chronological entries below for Waves 2–3 and final integration.
 - **Wave 1 integrated on `main` at `7f2f29c`** (zero conflicts; order `1 → 2 → 3 → 4`):
   - Agent 1: `04d8466` (`302367d → d0f95ba`) — `HomeSession.kt`, `ProbeLog.kt`, `SessionEvents.kt`, `HomeSessionChecks.kt`
   - Agent 2: `268c97b` (`23466f4 → 37443f9`) — `CollectorSchema.kt`, `CollectorStore.kt`, `CsvExporter.kt`, `CollectorStorageChecks.kt`
@@ -23,7 +22,7 @@
 | 1 · Collector wiring, UI controls, `PACKAGE_USAGE_STATS` manifest, v003 bump & Wave 1 fixes | `docs/build003/agent1/TASK.md` | `reflect/build003/agent1-w2` | `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent1` |
 | 4 · Cross-module `CollectorIntegrationChecks.kt` & Build 003 C12 owner procedure | `docs/build003/agent4/TASK.md` | `reflect/build003/agent4-w2` | `/home/muzammilck/Projects/reflect-worktrees/build003-wave2-agent4` |
 
-- **Integration order (Wave 2):** `agent1-w2` → `agent4-w2` (strictly disjoint paths), then execute all **7** standalone JVM suites + APK/manifest/signature/lint checks + fresh independent verifier!
+- **Wave 2 integration order** was `agent1-w2` → `agent4-w2`. Current validation covers all eight standalone JVM suites and the separate host SQLite regression.
 - **Carryover to Build 004:** Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20` (broken physical power button), unprofiled `F6`, JUnit/Android test gaps `F7`, checklist clarifications `F8`, `F3` / provisional `F2` (`destroyedWithoutStop`), same-ms cross-batch `import_batch_id` tie-breaking in `CollectorStore.queryUsageEventsForContext`, and unverified OEM Recents/SystemUI/permission-dialog component IDs. Codex performs an additional comprehensive audit after Build 004 (does not waive per-gate independent verification).
 
 ### Build 002 — archived coordination
@@ -330,7 +329,7 @@ Inspect actual code, diffs, APK, lint report, and standalone checks: (1) scope, 
   - Static checks: zero `Settings.Global`/`UserManager`/`getSerialNumberForUser` in `ProbeLog.kt`/`AppLaunch.kt`; zero `component=`/`userSerial=` in `Selection.kt`.
 - **Unrun / limits:** Zero Android runtime, Robolectric, emulator, or C12 tests yet. Note cold-start timing: `cachedBootCount()`/`cachedUserSerial()` return `null` until the first background `refreshDeviceCaches()` finishes (honest unknown, never blocking UI or fabricating `0`). Build 003 `B03-01`–`B03-12` remain `PENDING`. Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20`, `F3`/`F6`/`F7`/`F8`, provisional `F2`, and unverified OEM Recents/SystemUI/permission-dialog IDs remain open for Build 004.
 
-### Fresh independent reverification assignment — corrected Build 003 candidate (PENDING)
+### Fresh independent reverification assignment — corrected Build 003 candidate (completed — BLOCKED at `e2db87b`)
 
 Codex read-only reverification of candidate `e2db87b8b7ceb732835b91f9af0559ca962866cb` against blocked Build 003 `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (and closed Build 002 `649d5791b622df12c2b24921abf6d02799beceaa`). APK `app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb`.
 
@@ -346,6 +345,51 @@ Re-verify every prior finding (`V01`–`V10` + 4 additional limitations) with ad
 - `V09`: zero synchronous `Settings`/`UserManager` IPC on UI thread in `ProbeLog`/`AppLaunch`; all SQLite writes routed through `reflect-collector-db` (`submitSync` / `enqueue*`); cold-start `null` cache honesty.
 - `V10`: `"Re-import last 1h"` (`OVERLAP_1H`), 24h incremental cap (`unqueriedGap`), and `B03-01`–`B03-12` / Steps 1–8 alignment (`15/15` `bash -n`, `EXTRA_LOCAL_ONLY` hint + local-only procedure warning, `probe.unregister()` before clearing `onBoundaryEvent`).
 - Check APK hash, v2 signature, permissions, badging, `xmltree`, fresh lint (`0 errors, 13 warnings`), all 8 standalone JVM suites, scope/zero new deps, privacy, and clean worktrees. No edits, commits, APK overwrites, device commands, network, or raw capture reads. Return severity, file/line, evidence, unrun checks, and supervised C12 readiness verdict.
+
+## 2026-12-26 — Build 003 final correction and integration
+
+The owner transferred lead orchestration and integration from Gemini Helium to Codex in the “Build 003 Final Correction and Integration” instruction. Following the blocking review of `e2db87b8b7ceb732835b91f9af0559ca962866cb`, the owner explicitly excepted only these six corrections, related tests, integration and documentation from AGENTS.md's worker rule for one cycle. Codex authored them directly on `main` from state-only HEAD `50f6e62b599d7e0c753569c489d9804398813428`, without a new worker wave. Candidate `bddea9f991bd3a3894dfc2eea0060590a167d921` requires a different verifier. No gate passed.
+
+### Changes and reproducible evidence
+
+- **High V05.** Before SQLite deduplication, `UsageImportLogic` adds a semicolon-delimited `clockJump:backwardMs=H>L` token to `import_log.gap_notes` for each adjacent backward step in original stream order. For granted access, use the union of `L <= entry_wall_ms < H` over successful and partial batches alongside the within-batch event check. Both entry and post-import resolution read this evidence. A partial [300] then retry [300,150] leaves separate batches after `INSERT OR IGNORE` (retry raw 2, inserted 1, deduplicated 1). Entry 200 retains event 150 with `clockJump` and null age. Entry 310 resolves with age 10. Tests also cover both endpoints and disjoint windows.
+- **High V07.** `CatalogueLogic.reconstructForEntry` uses whole batches from `catalogue_history` bounded by Home entry wall time and elapsedRealtime on the same known boot. A at (wall 100, elapsed 100), entry (200,200), B at (150,300) yields sequence 1 with A only. An absent comparable INITIAL, unknown entry boot or incomparable wall-eligible batch yields null `catalogue_seq` and `catalogueTimeUncertain` in `home_sessions.gap_flag`. Reconciliation clears stale links. A cold entry stays unknown even after cache warmup. A cross-boot baseline can therefore leave later sessions unlinked.
+- **Schema v1 / export v1.** All five §7 headers, columns, SQLite DDL, versions and deduplication keys are unchanged. The new note and flag above use existing exported fields. No private-only timing evidence or spec amendment. Lab can replay the timing decisions from the exported rows. Do not infer missing endpoints from older count-only notes or assign elapsed times to historical usage events.
+- **Medium B03-01 and fixture.** Access denied gives `missingUsageAccess` even before an import. Granted with no usable import gives `pendingImport`. The host check verifies the early denied export, then `noPriorRealApp` after the partial import and the retry result above. `CollectorIntegrationChecks` removed supplied enrichment, calls production resolution and checks the first entry at 12000 against event 11500 with null age and `clockJump`. Both fixtures parse written CSVs and recompute context, catalogue and required gap flags under the synthetic access state.
+- **Low receiver and procedure.** A failed unregistration emits a Gap while locked, alongside exactly one lock exit for an active visit. Checks cover keyguard, device and both, with and without an open visit. Agent 4's procedure now covers eight suites plus the host check, early local-only export, `verified=true` after read-back, bounded catalogue links and recovery. All 15 fenced sh blocks passed `bash -n` individually (syntax only). All 12 B03 scenarios remain pending across Steps 1–8.
+
+### Offline checks on the candidate
+
+Before assembly, copied the prior APK outside Git to `/home/muzammilck/.cache/reflect-build001/archive/build003-e2db87b-app-debug.apk`. Byte comparison passed. Its SHA-256 remained `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb` after assembly.
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+```
+
+Build succeeded. Also ran the same command with `:app:lintReportDebug --rerun` appended to force a fresh report. `app/build/reports/lint-results-debug.txt` at 15:25:15 IST had 0 errors and 13 warnings (9 SetTextI18n, one each AndroidGradlePluginVersion, DataExtractionRules, MissingApplicationIcon, UnusedAttribute). Gradle warned that platform-tools is missing. No JUnit execution or credit for `:app:testDebugUnitTest`.
+
+All eight standalone suites and the extra persistence check passed on cached Corretto 17.0.21.1. From the repo with the above environment, the following uses compiled classes. The host was prepared separately with `"$JAVA_HOME/bin/javac" -cp "$cpbase" -d "$host" $(find app/src/test/host -name '*.java')` after defining the paths below.
+
+```sh
+set -e
+cpbase="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$(find "$GRADLE_USER_HOME/caches" -name kotlin-stdlib-2.0.21.jar | head -1)"
+host="$CACHE/build003-sqlite-eLPbyqRM/host"
+for suite in HomeSession LauncherScreen Selection CollectorStorage UsageImport Catalogue CollectorCoordinator CollectorIntegration; do
+  "$JAVA_HOME/bin/java" -XX:-UsePerfData -cp "$cpbase" "com.reflect.launcher.${suite}ChecksKt"
+done
+"$JAVA_HOME/bin/java" -XX:-UsePerfData -cp "$host:$cpbase" CollectorPersistenceHost
+```
+
+- **Synthetic limits.** The host runs production `CollectorStore` SQL, reconciliation and verified five-file export with JDK-only Android stand-ins, Python standard-library SQLite in memory, and closed in-memory writers. The first harness run opened the DB via a summary read and tripped its writer assertion. It now queues the normal `processStart` gap first and retains the assertion. This checks the startup sequence, not arbitrary first-reader initialization, Android framework behavior or actual SAF. No new app dependency.
+- **APK.** `sha256sum app/build/outputs/apk/debug/app-debug.apk` returned `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1` (3,142,078 bytes). Build-tools 34.0.0 `apksigner verify --verbose` passed v2 with one signer. `aapt2 dump permissions`, `badging` and `xmltree --file AndroidManifest.xml` showed only PACKAGE_USAGE_STATS, com.reflect.launcher 3/003, REFLECT Data Collector, min 30 / target 35, MAIN+LAUNCHER queries outside application, allowBackup=false, sole exported singleTask HomeActivity with MAIN+HOME+DEFAULT and zero services, static receivers or providers.
+- **Privacy and scope.** Source and `dexdump -d` inspection found no target package, class, label or serial in ReflectHome appTap output (`hasTarget` boolean). Identity remains in local launch rows. Host runner and subprocess code are absent from DEX. Staged paths and notes reviewed, `git diff --check` clean, all 18 sibling worktrees preserved and clean. No Gradle, manifest, spec, context or permission changes. No raw capture access, network, device commands, APK, device serial, CSV or raw log commits.
+- **AWAITING_VERIFIER.** No Android runtime, emulator, C12 or collection evidence. Pending owner-supervised B03-01–B03-12 after independent review and explicit authorization. Carry over Build 002 C12-08–C12-19, provisional F2, F3/F6/F7/F8, ordering ties and unverified OEM IDs. C12-20 remains skipped for safety due to the broken power button. No Build 004 or Experiment 001 start.
+
+### Fresh non-Codex independent verifier assignment — AWAITING_VERIFIER
+
+> Independently review Build 003 read-only in `/home/muzammilck/Projects/reflect`. You must be a fresh non-Codex verifier who did not author this candidate. Verify `bddea9f991bd3a3894dfc2eea0060590a167d921` against `e2db87b` (pre-correction state `50f6e62`) and APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Read STATE, AGENTS, spec §§1,3,4,5,7,8, context and all four Build 003 tasks. Recheck the preceding V01–V10 assignment and four limitations, then adversarially probe the six findings above, especially split-batch retries, rollback, unknown/cross-boot links, denied access, export-only timing replay and locked receiver failure. Run the eight cached JVM suites and cached host check above without recompiling. Check lint evidence, APK signature/manifest, DEX privacy, procedure syntax, scope and worktrees. No edits, commits, builds, APK replacement, network, raw capture access, adb/device commands, gate approval or collection. Report severity, exact file/line, evidence, unrun checks and a supervised C12 readiness recommendation.
 
 ## Append future entries
 
