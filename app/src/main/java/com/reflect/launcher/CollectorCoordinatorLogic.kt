@@ -112,6 +112,10 @@ internal object CollectorCoordinatorLogic {
         )
         val flags = buildList {
             if (context.hasUnverifiedExclusions) add(GAP_UNVERIFIED_EXCLUSIONS)
+            if (context.contextStatus == UsageImportLogic.CTX_AMBIGUOUS_USAGE_ORDER) {
+                add(UsageImportLogic.CTX_AMBIGUOUS_USAGE_ORDER)
+                if (clockJumpWindows.any { entryWallMs in it }) add(UsageImportLogic.CTX_CLOCK_JUMP)
+            }
             if (catalogue == null) add(GAP_CATALOGUE_TIME)
             if (catalogue?.gapNotes?.contains(CatalogueLogic.GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED) == true) {
                 add(CatalogueLogic.GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED)

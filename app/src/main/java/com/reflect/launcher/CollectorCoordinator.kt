@@ -77,7 +77,8 @@ internal class CollectorCoordinator private constructor(context: Context) {
         onScanResult = { result -> persistCatalogueScan(result) },
         storageSerializer = { action ->
             synchronized(catalogueLock) {
-                store.flush()
+                // Never allocate a sequence against history that may still have a pending batch.
+                if (!store.flush()) return@synchronized
                 try {
                     action()
                 } finally {
@@ -87,7 +88,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
         },
         // This provider runs on the scan worker. Avoid an unknown initial baseline
         // if enumeration finishes before the asynchronous UI cache warms.
-        bootCountProvider = { cachedBootCount() ?: readBootCount() }
+        bootCountProvider = { cachedBootCount() ?: refreshBootCount() }
     )
 
     init {
@@ -272,8 +273,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
                 mode = mode
             )
             val batchSeq = importBatchSeq.incrementAndGet()
-            val bootInt = readBootCount()
-            cachedBootCountValue = bootInt
+            val bootInt = refreshBootCount()
             val result = try {
                 UsageImporter.importRange(
                     context = appContext,
@@ -393,7 +393,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
     // -------------------------------------------------------------------------
 
     private fun refreshDeviceCaches() {
-        cachedBootCountValue = readBootCount()
+        refreshBootCount()
         val userManager = try {
             appContext.getSystemService(UserManager::class.java)
         } catch (_: RuntimeException) {
@@ -451,10 +451,16 @@ internal class CollectorCoordinator private constructor(context: Context) {
         )
     }
 
-    private fun readBootCount(): Int? = try {
-        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT)
-    } catch (_: Exception) {
-        null
+    // A process cannot outlive a reboot. A failed concurrent refresh must not discard
+    // a known identity. Already captured events keep their original (possibly null) boot.
+    private fun refreshBootCount(): Int? {
+        val boot = try {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT)
+        } catch (_: Exception) {
+            null
+        }
+        if (boot != null && boot >= 0) cachedBootCountValue = boot
+        return cachedBootCountValue
     }
 
     private fun submit(task: () -> Unit) {

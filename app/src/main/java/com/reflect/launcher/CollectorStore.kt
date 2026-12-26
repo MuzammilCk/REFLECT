@@ -92,14 +92,14 @@ internal class CollectorStore(
         exitInstanceId: Int?,
         gapFlag: String? = null
     ): Boolean = submitWrite("sessionExit") {
-        updateSessionExit(
+        check(updateSessionExit(
             sessionId = sessionId,
             exitWallMs = exitWallMs,
             exitElapsedRealtimeMs = exitElapsedRealtimeMs,
             terminationReason = terminationReason,
             exitInstanceId = exitInstanceId,
             gapFlag = gapFlag
-        )
+        )) { "Session exit without a stored entry" }
     }
 
     fun enqueueSessionGap(row: SessionGapRow): Boolean = submitWrite("sessionGap") {
@@ -123,7 +123,7 @@ internal class CollectorStore(
     // Worker-thread synchronous write API
     // -------------------------------------------------------------------------
 
-    fun insertSessionEntry(row: HomeSessionRow) {
+    fun insertSessionEntry(row: HomeSessionRow): Unit = submitSync {
         CollectorSchema.validateTerminationReason(row.terminationReason)
         val db = writableDatabase
         db.insertOrThrow(CollectorSchema.TABLE_HOME_SESSIONS, null, toHomeSessionValues(row))
@@ -136,7 +136,7 @@ internal class CollectorStore(
         terminationReason: String,
         exitInstanceId: Int?,
         gapFlag: String? = null
-    ): Boolean {
+    ): Boolean = submitSync {
         CollectorSchema.validateTerminationReason(terminationReason)
         val db = writableDatabase
         db.beginTransaction()
@@ -168,18 +168,50 @@ internal class CollectorStore(
                 arrayOf(sessionId)
             )
             db.setTransactionSuccessful()
-            return updated == 1
+            updated == 1
         } finally {
             db.endTransaction()
         }
     }
 
-    fun insertSessionGap(row: SessionGapRow): Long {
+    fun insertSessionGap(row: SessionGapRow): Long = submitSync {
         val db = writableDatabase
-        return db.insertOrThrow(CollectorSchema.TABLE_SESSION_GAPS, null, toSessionGapValues(row))
+        db.beginTransaction()
+        try {
+            val id = db.insertOrThrow(CollectorSchema.TABLE_SESSION_GAPS, null, toSessionGapValues(row))
+            // Attached gaps must survive even if no exit ever arrives. A process
+            // boundary is evidence of an open row, never of an exact exit or cause.
+            if (row.sessionId != null) {
+                mergeSessionGap(db, row.sessionId, row.reason)
+            } else if (row.reason == SessionGapCodes.PROCESS_START) {
+                val open = mutableListOf<String>()
+                db.rawQuery(
+                    "SELECT session_id FROM ${CollectorSchema.TABLE_HOME_SESSIONS} " +
+                        "WHERE process_run_id <> ? AND exit_wall_ms IS NULL",
+                    arrayOf(row.processRunId)
+                ).use { cursor -> while (cursor.moveToNext()) open.add(cursor.getString(0)) }
+                for (sessionId in open) mergeSessionGap(db, sessionId, "openAcrossProcessStart")
+            }
+            db.setTransactionSuccessful()
+            id
+        } finally {
+            db.endTransaction()
+        }
     }
 
-    fun insertLaunchEvent(row: LaunchEventRow) {
+    private fun mergeSessionGap(db: SQLiteDatabase, sessionId: String, code: String) {
+        val args = arrayOf(sessionId)
+        val existing = querySingleString(
+            db, "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?", args
+        )
+        val merged = CollectorCoordinatorLogic.mergeGapFlags(existing, code)
+        if (merged != existing) {
+            val values = ContentValues().apply { putNullableString("gap_flag", merged) }
+            db.update(CollectorSchema.TABLE_HOME_SESSIONS, values, "session_id = ?", args)
+        }
+    }
+
+    fun insertLaunchEvent(row: LaunchEventRow): Unit = submitSync {
         CollectorSchema.validateLaunchOutcome(row.launchResult, row.failureCategory)
         val db = writableDatabase
         db.insertOrThrow(CollectorSchema.TABLE_LAUNCH_EVENTS, null, toLaunchEventValues(row))
@@ -195,7 +227,10 @@ internal class CollectorStore(
      */
     fun insertUsageImportBatch(batch: ImportLogRow, events: List<UsageEventRow>): UsageImportCounts {
         CollectorSchema.validateImportStatus(batch.status)
+        require(events.isEmpty() || batch.status == UsageImportLogic.STATUS_SUCCESS ||
+            batch.status == UsageImportLogic.STATUS_PARTIAL) { "Events require a usable batch" }
         for (event in events) {
+            require(event.importBatchId == batch.importBatchId) { "Usage event from another batch" }
             require(event.eventElapsedRealtimeMs == null) {
                 "Historical UsageEvents must keep event_elapsed_realtime_ms = null"
             }
@@ -208,6 +243,9 @@ internal class CollectorStore(
             try {
                 var inserted = 0
                 var deduplicated = 0
+                var firstResume = Long.MAX_VALUE
+                var lastResume = Long.MIN_VALUE
+                val policy = UsageImportLogic.ExclusionPolicy()
                 for (event in events) {
                     val rowId = db.insertWithOnConflict(
                         CollectorSchema.TABLE_USAGE_EVENTS,
@@ -219,6 +257,12 @@ internal class CollectorStore(
                         deduplicated++
                     } else {
                         inserted++
+                        if (event.eventType == UsageImportLogic.EVENT_ACTIVITY_RESUMED &&
+                            event.packageName.isNotBlank() && !policy.isExcluded(event.packageName, event.className)
+                        ) {
+                            firstResume = minOf(firstResume, event.eventWallMs)
+                            lastResume = maxOf(lastResume, event.eventWallMs)
+                        }
                     }
                 }
                 val counts = UsageImportCounts(
@@ -231,12 +275,41 @@ internal class CollectorStore(
                     insertedCount = counts.insertedCount,
                     deduplicatedCount = counts.deduplicatedCount
                 )
+                if (batch.status == UsageImportLogic.STATUS_SUCCESS || batch.status == UsageImportLogic.STATUS_PARTIAL) {
+                    invalidateStaleContexts(db, firstResume, lastResume, batch.gapNotes)
+                }
                 db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
                 db.setTransactionSuccessful()
                 counts
             } finally {
                 db.endTransaction()
             }
+        }
+    }
+
+    // The success cursor can advance past an entry before reconciliation runs.
+    // Make potentially stale rows retriable in the SAME transaction as the new
+    // evidence. Even an immediate export then shows pending, never a stale app.
+    private fun invalidateStaleContexts(db: SQLiteDatabase, first: Long, last: Long, notes: String?) {
+        val pending = ContentValues().apply {
+            put("context_status", UsageImportLogic.CTX_PENDING_IMPORT)
+            putNull("prev_app_id")
+            putNull("prev_app_package")
+            putNull("prev_app_class")
+            putNull("prev_app_event_wall_ms")
+            putNull("prev_app_age_ms")
+        }
+        val eligible = "context_status IN ('resolved','clockJump','ambiguousUsageOrder','noPriorRealApp')"
+        if (first <= last) {
+            db.update(CollectorSchema.TABLE_HOME_SESSIONS, pending,
+                "$eligible AND entry_wall_ms >= ? AND (prev_app_event_wall_ms IS NULL OR prev_app_event_wall_ms <= ?)",
+                arrayOf(first.toString(), last.toString()))
+        }
+        // Even a fully deduplicated retry can supply previously unseen rollback evidence.
+        for (window in UsageImportLogic.clockJumpWindows(notes)) {
+            db.update(CollectorSchema.TABLE_HOME_SESSIONS, pending,
+                "$eligible AND entry_wall_ms BETWEEN ? AND ?",
+                arrayOf(window.first.toString(), window.last.toString()))
         }
     }
 
@@ -272,7 +345,7 @@ internal class CollectorStore(
     /** Read the original stream crossings even when INSERT OR IGNORE removed an endpoint. */
     fun queryClockJumpWindows(): List<LongRange> {
         val windows = mutableListOf<LongRange>()
-        readableDatabase.rawQuery(
+        dbForRead.rawQuery(
             "SELECT gap_notes FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
                 "WHERE status IN ('success', 'partial') AND gap_notes LIKE '%clockJump:backwardMs=%'",
             null
@@ -319,8 +392,8 @@ internal class CollectorStore(
      * Appends one committed catalogue batch sharing a single monotonic `catalogue_seq`.
      * Empty batches are ignored without advancing `last_catalogue_seq`.
      */
-    fun appendCatalogueBatch(rows: List<CatalogueHistoryRow>): Long? {
-        if (rows.isEmpty()) return null
+    fun appendCatalogueBatch(rows: List<CatalogueHistoryRow>): Long? = submitSync {
+        if (rows.isEmpty()) return@submitSync null
         val seq = rows.first().catalogueSeq
         require(seq >= 1L) { "catalogue_seq must be >= 1: $seq" }
         for (row in rows) {
@@ -333,6 +406,8 @@ internal class CollectorStore(
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val previousSeq = getMetaLong(db, CollectorSchema.META_LAST_CATALOGUE_SEQ) ?: 0L
+            require(seq > previousSeq) { "Catalogue sequence must strictly increase" }
             for (row in rows) {
                 db.insertOrThrow(
                     CollectorSchema.TABLE_CATALOGUE_HISTORY,
@@ -340,12 +415,9 @@ internal class CollectorStore(
                     toCatalogueHistoryValues(row)
                 )
             }
-            val previousSeq = getMetaLong(db, CollectorSchema.META_LAST_CATALOGUE_SEQ) ?: 0L
-            if (seq > previousSeq) {
-                putMeta(db, CollectorSchema.META_LAST_CATALOGUE_SEQ, seq.toString())
-            }
+            putMeta(db, CollectorSchema.META_LAST_CATALOGUE_SEQ, seq.toString())
             db.setTransactionSuccessful()
-            return seq
+            seq
         } finally {
             db.endTransaction()
         }
@@ -355,20 +427,23 @@ internal class CollectorStore(
     // Worker-thread query & read-consistent snapshot export API
     // -------------------------------------------------------------------------
 
-    fun querySummaryCounts(): CollectorSummaryCounts {
-        val db = readableDatabase
+    // The first read can run onCreate, including DDL and metadata writes.
+    private val dbForRead: SQLiteDatabase get() = submitSync { readableDatabase }
+
+    fun querySummaryCounts(): CollectorSummaryCounts = submitSync {
+        val db = dbForRead
         db.beginTransaction()
         try {
             val summary = readSummaryCountsInTransaction(db)
             db.setTransactionSuccessful()
-            return summary
+            summary
         } finally {
             db.endTransaction()
         }
     }
 
     fun queryLatestHomeSessionAtOrBefore(wallMs: Long): HomeSessionRow? {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.HOME_SESSIONS_COLUMNS.toTypedArray()
         db.query(
             CollectorSchema.TABLE_HOME_SESSIONS,
@@ -385,7 +460,7 @@ internal class CollectorStore(
     }
 
     fun queryUsageEventsForContext(upToWallMs: Long): List<UsageEventRow> {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.USAGE_EVENTS_COLUMNS.toTypedArray()
         val result = ArrayList<UsageEventRow>()
         db.query(
@@ -411,7 +486,7 @@ internal class CollectorStore(
      * choosing `prev_app_*`.
      */
     fun queryAllUsageEventsForContext(): List<UsageEventRow> {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.USAGE_EVENTS_COLUMNS.toTypedArray()
         val result = ArrayList<UsageEventRow>()
         db.query(
@@ -435,7 +510,7 @@ internal class CollectorStore(
      * Excludes `'partial'`, `'failed'`, `'permissionDenied'`, and non-positive end timestamps.
      */
     fun queryLastCompletedImportEnd(): Long? {
-        val db = readableDatabase
+        val db = dbForRead
         db.rawQuery(
             "SELECT MAX(query_end_wall_ms) FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
                 "WHERE status = 'success' AND query_end_wall_ms > 0",
@@ -451,7 +526,7 @@ internal class CollectorStore(
      * Strictly excludes `'failed'` and `'permissionDenied'` rows.
      */
     fun hasSuccessfulOrPartialImport(): Boolean {
-        val db = readableDatabase
+        val db = dbForRead
         db.rawQuery(
             "SELECT 1 FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
                 "WHERE status IN ('success', 'partial') LIMIT 1",
@@ -468,7 +543,7 @@ internal class CollectorStore(
      * newly imported window are reconciled (e.g. Import A → open B → return Home → Import B).
      */
     fun querySessionsForContextReconciliation(fromEntryWallMs: Long? = null): List<HomeSessionRow> {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.HOME_SESSIONS_COLUMNS.toTypedArray()
         val result = ArrayList<HomeSessionRow>()
         val baseSelection =
@@ -500,7 +575,7 @@ internal class CollectorStore(
     }
 
     fun queryCatalogueHistoryAll(): List<CatalogueHistoryRow> {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.CATALOGUE_HISTORY_COLUMNS.toTypedArray()
         val result = ArrayList<CatalogueHistoryRow>()
         db.query(
@@ -520,7 +595,7 @@ internal class CollectorStore(
     }
 
     fun queryCatalogueHistoryUpTo(catalogueSeq: Long): List<CatalogueHistoryRow> {
-        val db = readableDatabase
+        val db = dbForRead
         val cols = CollectorSchema.CATALOGUE_HISTORY_COLUMNS.toTypedArray()
         val result = ArrayList<CatalogueHistoryRow>()
         db.query(
@@ -571,7 +646,7 @@ internal class CollectorStore(
         writerProvider: (fileName: String) -> Writer,
         readBackProvider: ((fileName: String) -> InputStream)?
     ): ExportSummary {
-        val db = readableDatabase
+        val db = dbForRead
         db.beginTransaction()
         try {
             val expectedCounts = mapOf(
@@ -724,10 +799,9 @@ internal class CollectorStore(
     // -------------------------------------------------------------------------
 
     private fun <T> submitSync(action: () -> T): T {
+        // Already-accepted enqueue tasks may drain after close() starts.
+        if (Thread.currentThread().id == writerThreadId.get()) return action()
         check(!closed.get()) { "CollectorStore is closed" }
-        if (Thread.currentThread().id == writerThreadId.get()) {
-            return action()
-        }
         val future = try {
             writerExecutor.submit(Callable { action() })
         } catch (e: RejectedExecutionException) {

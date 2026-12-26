@@ -258,7 +258,11 @@ internal class CatalogueTracker(
         for (profile in profiles) {
             val serial = readUserSerial(userManager, profile)
             val activities: List<LauncherActivityInfo>? = try {
-                launcherApps.getActivityList(null, profile)
+                // An inaccessible profile can appear to have no activities. Do not turn
+                // a locked/quiet profile (or a failed availability check) into removals.
+                if (userManager != null && userManager.isUserUnlocked(profile) &&
+                    !userManager.isQuietModeEnabled(profile)
+                ) launcherApps.getActivityList(null, profile) else null
             } catch (_: RuntimeException) {
                 null
             }
