@@ -1,5 +1,7 @@
 package com.reflect.launcher
 
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.StringWriter
 
 private fun requireCheck(condition: Boolean, message: () -> String) {
@@ -386,8 +388,24 @@ private fun checkNullDisciplineAcrossAllExports() {
     requireCheck(importParsed[1][7] == "") { "null boot_count on import_log must be empty" }
     requireCheck(importParsed[1][9] == "") { "null failure_category on import_log must be empty" }
 
+    val verifiedUsage = CsvExporter.verifyWrittenStream(usageResult) {
+        ByteArrayInputStream(usageWriter.toString().toByteArray(Charsets.UTF_8))
+    }
+    val verifiedSession = CsvExporter.verifyWrittenStream(sessionResult) {
+        ByteArrayInputStream(sessionRaw.toByteArray(Charsets.UTF_8))
+    }
+    val verifiedLaunch = CsvExporter.verifyWrittenStream(launchResult) {
+        ByteArrayInputStream(launchWriter.toString().toByteArray(Charsets.UTF_8))
+    }
+    val verifiedCat = CsvExporter.verifyWrittenStream(catResult) {
+        ByteArrayInputStream(catRaw.toByteArray(Charsets.UTF_8))
+    }
+    val verifiedImport = CsvExporter.verifyWrittenStream(importResult) {
+        ByteArrayInputStream(importWriter.toString().toByteArray(Charsets.UTF_8))
+    }
+
     val summary = CsvExporter.verifyExportParity(
-        files = listOf(usageResult, sessionResult, launchResult, catResult, importResult),
+        files = listOf(verifiedUsage, verifiedSession, verifiedLaunch, verifiedCat, verifiedImport),
         expectedCounts = mapOf(
             CollectorSchema.CSV_USAGE_EVENTS to 1L,
             CollectorSchema.CSV_HOME_SESSIONS to 1L,
@@ -397,6 +415,7 @@ private fun checkNullDisciplineAcrossAllExports() {
         )
     )
     requireCheck(summary.parityVerified) { "Expected verified parity summary" }
+    requireCheck(summary.files.all { it.readBackVerified }) { "All files must report readBackVerified=true" }
     requireCheck(summary.totalRowsWritten == 5L) { "Expected 5 total rows" }
     requireCheck(summary.schemaVersion == 1 && summary.exportFormatVersion == "1") {
         "Expected schema=1 and format=\"1\""
@@ -416,11 +435,52 @@ private fun checkParityFailureDetectionAndInvariants() {
         )
     }
 
-    val validResult = ExportFileResult(
+    val realDigest = CsvExporter.sha256Hex("test")
+    val unverifiedResult = ExportFileResult(
         fileName = CollectorSchema.CSV_USAGE_EVENTS,
         rowCount = 2L,
-        sha256Hex = CsvExporter.sha256Hex("test")
+        sha256Hex = realDigest
     )
+    val validResult = unverifiedResult.copy(
+        readBackVerified = true,
+        actualRowCount = 2L,
+        actualSha256Hex = realDigest
+    )
+    expectThrows("unverified result (readBackVerified=false) rejected in verifyExportParity") {
+        CsvExporter.verifyExportParity(
+            files = listOf(unverifiedResult),
+            expectedCounts = mapOf(CollectorSchema.CSV_USAGE_EVENTS to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_USAGE_EVENTS)
+        )
+    }
+    expectThrows("missing actualRowCount rejected even if readBackVerified=true") {
+        CsvExporter.verifyExportParity(
+            files = listOf(validResult.copy(actualRowCount = null)),
+            expectedCounts = mapOf(CollectorSchema.CSV_USAGE_EVENTS to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_USAGE_EVENTS)
+        )
+    }
+    expectThrows("mismatched actualRowCount rejected") {
+        CsvExporter.verifyExportParity(
+            files = listOf(validResult.copy(actualRowCount = 1L)),
+            expectedCounts = mapOf(CollectorSchema.CSV_USAGE_EVENTS to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_USAGE_EVENTS)
+        )
+    }
+    expectThrows("missing actualSha256Hex rejected even if readBackVerified=true") {
+        CsvExporter.verifyExportParity(
+            files = listOf(validResult.copy(actualSha256Hex = null)),
+            expectedCounts = mapOf(CollectorSchema.CSV_USAGE_EVENTS to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_USAGE_EVENTS)
+        )
+    }
+    expectThrows("mismatched actualSha256Hex rejected") {
+        CsvExporter.verifyExportParity(
+            files = listOf(validResult.copy(actualSha256Hex = CsvExporter.sha256Hex("other"))),
+            expectedCounts = mapOf(CollectorSchema.CSV_USAGE_EVENTS to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_USAGE_EVENTS)
+        )
+    }
     expectThrows("missing files in verifyExportParity") {
         CsvExporter.verifyExportParity(
             files = listOf(validResult),
@@ -536,6 +596,208 @@ private fun checkPureKotlinIdAndSerialHelpers() {
     expectThrows("blank processRunId rejected") { CollectorSchema.formatSelectionId(" ", 1L) }
 }
 
+private fun checkV08ReadBackVerificationAndRfc4180StreamingParser() {
+    val zeroDigest = "0".repeat(64)
+
+    // 1. Valid RFC-4180 UTF-8 CSV with embedded CRLF, LF, CR, commas, doubled quotes, Unicode, and NULLs.
+    val trickyRows = listOf(
+        CatalogueHistoryRow(
+            historyId = 1L,
+            catalogueSeq = 1L,
+            effectiveWallMs = 1000L,
+            effectiveElapsedRealtimeMs = 100L,
+            changeType = "INITIAL",
+            appId = "com.example.tricky/com.example.tricky.Main@u0",
+            packageName = "com.example.tricky",
+            className = "com.example.tricky.Main",
+            userSerial = 0L,
+            historicalLabel = "Line1\r\nLine2\nLine3\r\"Quoted\", 日本語 · ऐप · 🚀",
+            isLaunchable = 1,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            gapNote = null
+        ),
+        CatalogueHistoryRow(
+            historyId = 2L,
+            catalogueSeq = 1L,
+            effectiveWallMs = 1000L,
+            effectiveElapsedRealtimeMs = 100L,
+            changeType = "GAP",
+            appId = "__gap__",
+            packageName = "",
+            className = "",
+            userSerial = null,
+            historicalLabel = "",
+            isLaunchable = null,
+            timezoneId = "UTC",
+            utcOffsetMs = 0,
+            bootCount = null,
+            gapNote = "profileReadFailed:10"
+        )
+    )
+    val catWriter = StringWriter()
+    val written = CsvExporter.exportCatalogueHistory(
+        writer = catWriter,
+        rows = trickyRows.asSequence(),
+        expectedRowCount = 2L
+    )
+    val csvBytes = catWriter.toString().toByteArray(Charsets.UTF_8)
+
+    // Streaming RFC-4180 record count (header + 2 records = 3), strictly less than raw newline count (6).
+    val rawNewlineCount = csvBytes.count { it == '\n'.code.toByte() }
+    requireCheck(rawNewlineCount > 3) { "Fixture should contain embedded newlines, got $rawNewlineCount" }
+    val streamedRecords = CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream(csvBytes))
+    requireCheck(streamedRecords == 3L) {
+        "Expected 3 RFC-4180 records (header + 2 data rows), got $streamedRecords"
+    }
+
+    // Read-back verification passes and populates readBackVerified, actualRowCount, actualSha256Hex.
+    requireCheck(!written.readBackVerified && written.actualRowCount == null && written.actualSha256Hex == null) {
+        "writeTable must not mark readBackVerified before actual read-back"
+    }
+    val verified = CsvExporter.verifyWrittenStream(written) {
+        ByteArrayInputStream(csvBytes)
+    }
+    requireCheck(verified.readBackVerified) { "Expected readBackVerified=true" }
+    requireCheck(verified.actualRowCount == 2L) { "Expected header-excluded actualRowCount=2, got ${verified.actualRowCount}" }
+    requireCheck(verified.actualSha256Hex == written.sha256Hex) { "Expected matching actualSha256Hex" }
+    val verifiedSummary = CsvExporter.verifyExportParity(
+        files = listOf(verified),
+        expectedCounts = mapOf(CollectorSchema.CSV_CATALOGUE_HISTORY to 2L),
+        expectedFileNames = setOf(CollectorSchema.CSV_CATALOGUE_HISTORY)
+    )
+    requireCheck(verifiedSummary.parityVerified && verifiedSummary.totalRowsWritten == 2L) {
+        "Expected verified ExportSummary for tricky RFC-4180 stream"
+    }
+
+    // 2. Empty/discarded output stream rejected.
+    requireCheck(CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream(ByteArray(0))) == 0L) {
+        "Empty stream must report 0 RFC-4180 records"
+    }
+    expectThrows("discarded empty output stream must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(written) {
+            ByteArrayInputStream(ByteArray(0))
+        }
+    }
+
+    // 3. Header-only (0 data rows) valid CSV passes read-back verification.
+    val emptyCatWriter = StringWriter()
+    val emptyWritten = CsvExporter.exportCatalogueHistory(
+        writer = emptyCatWriter,
+        rows = emptySequence(),
+        expectedRowCount = 0L
+    )
+    val emptyBytes = emptyCatWriter.toString().toByteArray(Charsets.UTF_8)
+    requireCheck(CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream(emptyBytes)) == 1L) {
+        "Header-only stream must report 1 RFC-4180 record"
+    }
+    val emptyVerified = CsvExporter.verifyWrittenStream(emptyWritten) { ByteArrayInputStream(emptyBytes) }
+    requireCheck(emptyVerified.readBackVerified && emptyVerified.actualRowCount == 0L) {
+        "Header-only stream must verify with actualRowCount=0"
+    }
+
+    // 4. Fabricated 64-zero digest rejected in both verifyWrittenStream and verifyExportParity.
+    expectThrows("fabricated 64-zero digest rejected in verifyWrittenStream") {
+        CsvExporter.verifyWrittenStream(written.copy(sha256Hex = zeroDigest)) {
+            ByteArrayInputStream(csvBytes)
+        }
+    }
+    expectThrows("fabricated 64-zero digest rejected in verifyExportParity") {
+        CsvExporter.verifyExportParity(
+            files = listOf(
+                verified.copy(
+                    sha256Hex = zeroDigest,
+                    actualSha256Hex = zeroDigest
+                )
+            ),
+            expectedCounts = mapOf(CollectorSchema.CSV_CATALOGUE_HISTORY to 2L),
+            expectedFileNames = setOf(CollectorSchema.CSV_CATALOGUE_HISTORY)
+        )
+    }
+
+    // 5. Single-byte corruption anywhere in read-back bytes rejected.
+    val corruptedData = csvBytes.copyOf()
+    val targetIdx = corruptedData.indexOf('I'.code.toByte())
+    requireCheck(targetIdx >= 0) { "Could not locate test byte to corrupt" }
+    corruptedData[targetIdx] = 'J'.code.toByte()
+    expectThrows("single-byte data corruption must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(written) {
+            ByteArrayInputStream(corruptedData)
+        }
+    }
+
+    // 6. Invalid UTF-8 byte sequence rejected.
+    val badUtf8 = csvBytes.copyOf()
+    val utf8Idx = badUtf8.size - 3
+    badUtf8[utf8Idx] = 0xFF.toByte()
+    expectThrows("invalid UTF-8 byte must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(written) {
+            ByteArrayInputStream(badUtf8)
+        }
+    }
+
+    // 7. Truncated stream (missing trailing CRLF) rejected.
+    val truncatedBytes = csvBytes.copyOfRange(0, csvBytes.size - 2)
+    expectThrows("truncated stream missing trailing CRLF must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(written) {
+            ByteArrayInputStream(truncatedBytes)
+        }
+    }
+
+    // 8. Header mismatch & wrong record count rejected.
+    val wrongHeaderCsv = (CollectorSchema.CATALOGUE_HISTORY_HEADER.replace("history_id", "wrong_id") + CsvExporter.CRLF)
+        .toByteArray(Charsets.UTF_8)
+    val wrongHeaderMeta = ExportFileResult(
+        fileName = CollectorSchema.CSV_CATALOGUE_HISTORY,
+        rowCount = 0L,
+        sha256Hex = CsvExporter.sha256Hex(String(wrongHeaderCsv, Charsets.UTF_8))
+    )
+    expectThrows("header mismatch must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(wrongHeaderMeta) {
+            ByteArrayInputStream(wrongHeaderCsv)
+        }
+    }
+    expectThrows("record count mismatch must throw ExportParityException") {
+        CsvExporter.verifyWrittenStream(written.copy(rowCount = 1L)) {
+            ByteArrayInputStream(csvBytes)
+        }
+    }
+
+    // 9. Stream open error wrapped cleanly without leaking internal exception message.
+    var openErrorMsg = ""
+    try {
+        CsvExporter.verifyWrittenStream(written) {
+            throw IOException("sensitive-internal-path")
+        }
+    } catch (e: ExportParityException) {
+        openErrorMsg = e.message.orEmpty()
+    }
+    requireCheck(openErrorMsg.isNotEmpty() && !openErrorMsg.contains("sensitive-internal-path")) {
+        "Open error must throw ExportParityException without leaking exception text: $openErrorMsg"
+    }
+
+    // 10. Malformed RFC-4180 cases rejected by parseRfc4180RecordCount.
+    expectThrows("unterminated quote rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("a,\"b\r\n".toByteArray(Charsets.UTF_8)))
+    }
+    expectThrows("bare LF outside quotes rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("a,b\n".toByteArray(Charsets.UTF_8)))
+    }
+    expectThrows("bare CR outside quotes rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("a,b\rc\r\n".toByteArray(Charsets.UTF_8)))
+    }
+    expectThrows("unexpected quote in unquoted field rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("a,b\"c\r\n".toByteArray(Charsets.UTF_8)))
+    }
+    expectThrows("missing trailing CRLF rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("a,b".toByteArray(Charsets.UTF_8)))
+    }
+    expectThrows("unexpected char after closing quote rejected") {
+        CsvExporter.parseRfc4180RecordCount(ByteArrayInputStream("\"a\"x\r\n".toByteArray(Charsets.UTF_8)))
+    }
+}
+
 fun main() {
     val checks = listOf(
         "versionConstantsAndExactHeaders" to ::checkVersionConstantsAndExactHeaders,
@@ -544,7 +806,8 @@ fun main() {
         "nullDisciplineAcrossAllExports" to ::checkNullDisciplineAcrossAllExports,
         "parityFailureDetectionAndInvariants" to ::checkParityFailureDetectionAndInvariants,
         "sha256AndMultiRowUtf8Digest" to ::checkSha256AndMultiRowUtf8Digest,
-        "pureKotlinIdAndSerialHelpers" to ::checkPureKotlinIdAndSerialHelpers
+        "pureKotlinIdAndSerialHelpers" to ::checkPureKotlinIdAndSerialHelpers,
+        "v08ReadBackVerificationAndRfc4180StreamingParser" to ::checkV08ReadBackVerificationAndRfc4180StreamingParser
     )
     for ((name, check) in checks) {
         try {

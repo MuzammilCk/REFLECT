@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.InputStream
 import java.io.Writer
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -19,10 +20,13 @@ import java.util.concurrent.atomic.AtomicLong
  * Durable local SQLite storage for Build 003 REFLECT Data Collector.
  *
  * - Holds `context.applicationContext` only (never retains an `Activity`).
- * - Executes all `enqueue*` writes on a single daemon thread (`reflect-collector-db`)
- *   so zero slow disk I/O runs on the UI thread.
- * - Executes `exportAllCsv` as a single read-consistent snapshot task on the same
- *   executor after draining all prior queued writes, guaranteeing DB-vs-CSV parity.
+ * - Executes all `enqueue*` writes and synchronous `submitSync` writes
+ *   (`insertUsageImportBatch`, `updateSessionContext`) on a single daemon thread
+ *   (`reflect-collector-db`) so zero slow disk I/O runs on the UI thread and all SQLite
+ *   writes are strictly serialized.
+ * - Executes `exportAllCsvVerified` as a single read-consistent snapshot task on the same
+ *   executor after draining all prior queued writes, verifying actual written destination
+ *   bytes via read-back streaming before reporting parity.
  * - Emits zero Logcat dumps of personal rows, package names, or app labels, and
  *   performs zero network calls or automatic uploads.
  *
@@ -198,37 +202,103 @@ internal class CollectorStore(
             require(event.dedupKey.isNotBlank()) { "dedup_key must not be blank" }
         }
 
+        return submitSync {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                var inserted = 0
+                var deduplicated = 0
+                for (event in events) {
+                    val rowId = db.insertWithOnConflict(
+                        CollectorSchema.TABLE_USAGE_EVENTS,
+                        null,
+                        toUsageEventValues(event),
+                        SQLiteDatabase.CONFLICT_IGNORE
+                    )
+                    if (rowId == -1L) {
+                        deduplicated++
+                    } else {
+                        inserted++
+                    }
+                }
+                val counts = UsageImportCounts(
+                    rawCount = events.size,
+                    insertedCount = inserted,
+                    deduplicatedCount = deduplicated
+                )
+                val resolvedBatch = batch.copy(
+                    rawCount = counts.rawCount,
+                    insertedCount = counts.insertedCount,
+                    deduplicatedCount = counts.deduplicatedCount
+                )
+                db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
+                db.setTransactionSuccessful()
+                counts
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    /**
+     * Updates resolved previous-app context and optional bounded catalogue linkage for one
+     * session transactionally on the single-writer executor.
+     *
+     * Merges [gapFlagToMerge] (deduplicated comma-joined) without dropping existing session
+     * gap codes. Updates `catalogue_seq` only when [catalogueSeq] is non-null.
+     */
+    fun updateSessionContext(
+        sessionId: String,
+        prevAppId: String?,
+        prevAppPackage: String?,
+        prevAppClass: String?,
+        prevAppEventWallMs: Long?,
+        prevAppAgeMs: Long?,
+        contextStatus: String?,
+        exclusionPolicyVersion: String?,
+        gapFlagToMerge: String? = null,
+        catalogueSeq: Long? = null
+    ): Boolean = submitSync {
+        if (catalogueSeq != null) {
+            require(catalogueSeq >= 1L) { "catalogueSeq must be >= 1: $catalogueSeq" }
+        }
         val db = writableDatabase
         db.beginTransaction()
         try {
-            var inserted = 0
-            var deduplicated = 0
-            for (event in events) {
-                val rowId = db.insertWithOnConflict(
-                    CollectorSchema.TABLE_USAGE_EVENTS,
-                    null,
-                    toUsageEventValues(event),
-                    SQLiteDatabase.CONFLICT_IGNORE
+            val mergedGapFlag = if (gapFlagToMerge.isNullOrBlank()) {
+                null
+            } else {
+                val existingGap = querySingleString(
+                    db,
+                    "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?",
+                    arrayOf(sessionId)
                 )
-                if (rowId == -1L) {
-                    deduplicated++
-                } else {
-                    inserted++
+                mergeGapFlags(existingGap, gapFlagToMerge)
+            }
+
+            val values = ContentValues().apply {
+                putNullableString("prev_app_id", prevAppId)
+                putNullableString("prev_app_package", prevAppPackage)
+                putNullableString("prev_app_class", prevAppClass)
+                putNullableLong("prev_app_event_wall_ms", prevAppEventWallMs)
+                putNullableLong("prev_app_age_ms", prevAppAgeMs)
+                putNullableString("context_status", contextStatus)
+                putNullableString("exclusion_policy_version", exclusionPolicyVersion)
+                if (mergedGapFlag != null) {
+                    put("gap_flag", mergedGapFlag)
+                }
+                if (catalogueSeq != null) {
+                    put("catalogue_seq", catalogueSeq)
                 }
             }
-            val counts = UsageImportCounts(
-                rawCount = events.size,
-                insertedCount = inserted,
-                deduplicatedCount = deduplicated
+            val updated = db.update(
+                CollectorSchema.TABLE_HOME_SESSIONS,
+                values,
+                "session_id = ?",
+                arrayOf(sessionId)
             )
-            val resolvedBatch = batch.copy(
-                rawCount = counts.rawCount,
-                insertedCount = counts.insertedCount,
-                deduplicatedCount = counts.deduplicatedCount
-            )
-            db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
             db.setTransactionSuccessful()
-            return counts
+            updated == 1
         } finally {
             db.endTransaction()
         }
@@ -323,6 +393,107 @@ internal class CollectorStore(
         return result
     }
 
+    /**
+     * Returns all imported `usage_events` rows with NO `event_wall_ms <= ?` filter so
+     * [UsageImportLogic.resolvePreviousAppContext] preserves backward clock-jump evidence
+     * (e.g. `[300, 150]` around `homeEntry = 200`) while still ignoring future events when
+     * choosing `prev_app_*`.
+     */
+    fun queryAllUsageEventsForContext(): List<UsageEventRow> {
+        val db = readableDatabase
+        val cols = CollectorSchema.USAGE_EVENTS_COLUMNS.toTypedArray()
+        val result = ArrayList<UsageEventRow>()
+        db.query(
+            CollectorSchema.TABLE_USAGE_EVENTS,
+            cols,
+            null,
+            null,
+            null,
+            null,
+            "import_batch_id ASC, original_order_index ASC, local_event_id ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(readUsageEventRow(cursor))
+            }
+        }
+        return result
+    }
+
+    /**
+     * Highest `query_end_wall_ms` from strictly completed (`status = 'success'`) imports.
+     * Excludes `'partial'`, `'failed'`, `'permissionDenied'`, and non-positive end timestamps.
+     */
+    fun queryLastCompletedImportEnd(): Long? {
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT MAX(query_end_wall_ms) FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                "WHERE status = 'success' AND query_end_wall_ms > 0",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
+            return cursor.getLong(0).takeIf { it > 0L }
+        }
+    }
+
+    /**
+     * Returns `true` if at least one `'success'` or `'partial'` import batch exists.
+     * Strictly excludes `'failed'` and `'permissionDenied'` rows.
+     */
+    fun hasSuccessfulOrPartialImport(): Boolean {
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                "WHERE status IN ('success', 'partial') LIMIT 1",
+            null
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    /**
+     * Returns sessions awaiting or eligible for previous-app context reconciliation,
+     * ordered chronologically.
+     */
+    fun querySessionsForContextReconciliation(): List<HomeSessionRow> {
+        val db = readableDatabase
+        val cols = CollectorSchema.HOME_SESSIONS_COLUMNS.toTypedArray()
+        val result = ArrayList<HomeSessionRow>()
+        db.query(
+            CollectorSchema.TABLE_HOME_SESSIONS,
+            cols,
+            "context_status IS NULL OR context_status IN ('pendingImport', 'missingUsageAccess', 'noPriorRealApp')",
+            null,
+            null,
+            null,
+            "entry_wall_ms ASC, entry_elapsed_realtime_ms ASC, process_run_id ASC, session_seq ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(readHomeSessionRow(cursor))
+            }
+        }
+        return result
+    }
+
+    fun queryCatalogueHistoryAll(): List<CatalogueHistoryRow> {
+        val db = readableDatabase
+        val cols = CollectorSchema.CATALOGUE_HISTORY_COLUMNS.toTypedArray()
+        val result = ArrayList<CatalogueHistoryRow>()
+        db.query(
+            CollectorSchema.TABLE_CATALOGUE_HISTORY,
+            cols,
+            null,
+            null,
+            null,
+            null,
+            "catalogue_seq ASC, history_id ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(readCatalogueHistoryRow(cursor))
+            }
+        }
+        return result
+    }
+
     fun queryCatalogueHistoryUpTo(catalogueSeq: Long): List<CatalogueHistoryRow> {
         val db = readableDatabase
         val cols = CollectorSchema.CATALOGUE_HISTORY_COLUMNS.toTypedArray()
@@ -344,28 +515,37 @@ internal class CollectorStore(
     }
 
     /**
-     * Exports all five spec.md §7 CSV files from a single read-consistent snapshot
-     * executed on the single-writer executor after all previously queued writes complete.
+     * Unverified legacy export entry point kept compiling for Wave 3A only; superseded by
+     * [exportAllCsvVerified]. Fails loudly in [CsvExporter.verifyExportParity] because no
+     * read-back stream is provided.
      *
-     * Closes each [Writer] returned by [writerProvider] after flushing.
-     * Fails loudly with [ExportParityException] on any DB-vs-CSV row-count or hash mismatch.
      * Must be called off the UI thread.
      */
-    fun exportAllCsv(writerProvider: (fileName: String) -> Writer): ExportSummary {
-        check(!closed.get()) { "CollectorStore is closed" }
-        val task = Callable { exportAllCsvInSnapshot(writerProvider) }
-        if (Thread.currentThread().id == writerThreadId.get()) {
-            return task.call()
+    fun exportAllCsv(writerProvider: (fileName: String) -> Writer): ExportSummary =
+        submitSync {
+            exportAllCsvInSnapshot(writerProvider = writerProvider, readBackProvider = null)
         }
-        val future = writerExecutor.submit(task)
-        return try {
-            future.get()
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
-        }
+
+    /**
+     * Exports all five spec.md §7 CSV files from a single read-consistent snapshot executed on
+     * the single-writer executor after all previously queued writes complete, then closes each
+     * destination [Writer] and re-reads the actual written bytes via [readBackProvider] to verify
+     * RFC-4180 record count, header match, column counts, and SHA-256 parity.
+     *
+     * Fails loudly with [ExportParityException] on any DB-vs-CSV, read-back, count, or hash
+     * mismatch. Must be called off the UI thread.
+     */
+    fun exportAllCsvVerified(
+        writerProvider: (fileName: String) -> Writer,
+        readBackProvider: (fileName: String) -> InputStream
+    ): ExportSummary = submitSync {
+        exportAllCsvInSnapshot(writerProvider = writerProvider, readBackProvider = readBackProvider)
     }
 
-    private fun exportAllCsvInSnapshot(writerProvider: (fileName: String) -> Writer): ExportSummary {
+    private fun exportAllCsvInSnapshot(
+        writerProvider: (fileName: String) -> Writer,
+        readBackProvider: ((fileName: String) -> InputStream)?
+    ): ExportSummary {
         val db = readableDatabase
         db.beginTransaction()
         try {
@@ -387,7 +567,8 @@ internal class CollectorStore(
                     columns = CollectorSchema.USAGE_EVENTS_COLUMNS,
                     orderBy = "local_event_id ASC",
                     expectedCount = expectedCounts.getValue(CollectorSchema.CSV_USAGE_EVENTS),
-                    writerProvider = writerProvider
+                    writerProvider = writerProvider,
+                    readBackProvider = readBackProvider
                 ) { cursor -> CsvExporter.toUsageEventFields(readUsageEventRow(cursor)) }
             )
 
@@ -399,7 +580,8 @@ internal class CollectorStore(
                     columns = CollectorSchema.HOME_SESSIONS_COLUMNS,
                     orderBy = "entry_wall_ms ASC, process_run_id ASC, session_seq ASC",
                     expectedCount = expectedCounts.getValue(CollectorSchema.CSV_HOME_SESSIONS),
-                    writerProvider = writerProvider
+                    writerProvider = writerProvider,
+                    readBackProvider = readBackProvider
                 ) { cursor -> CsvExporter.toHomeSessionFields(readHomeSessionRow(cursor)) }
             )
 
@@ -411,7 +593,8 @@ internal class CollectorStore(
                     columns = CollectorSchema.LAUNCH_EVENTS_COLUMNS,
                     orderBy = "tap_wall_ms ASC, process_run_id ASC, selection_seq ASC",
                     expectedCount = expectedCounts.getValue(CollectorSchema.CSV_LAUNCH_EVENTS),
-                    writerProvider = writerProvider
+                    writerProvider = writerProvider,
+                    readBackProvider = readBackProvider
                 ) { cursor -> CsvExporter.toLaunchEventFields(readLaunchEventRow(cursor)) }
             )
 
@@ -423,7 +606,8 @@ internal class CollectorStore(
                     columns = CollectorSchema.CATALOGUE_HISTORY_COLUMNS,
                     orderBy = "catalogue_seq ASC, history_id ASC",
                     expectedCount = expectedCounts.getValue(CollectorSchema.CSV_CATALOGUE_HISTORY),
-                    writerProvider = writerProvider
+                    writerProvider = writerProvider,
+                    readBackProvider = readBackProvider
                 ) { cursor -> CsvExporter.toCatalogueHistoryFields(readCatalogueHistoryRow(cursor)) }
             )
 
@@ -435,7 +619,8 @@ internal class CollectorStore(
                     columns = CollectorSchema.IMPORT_LOG_COLUMNS,
                     orderBy = "attempt_wall_ms ASC, import_batch_id ASC",
                     expectedCount = expectedCounts.getValue(CollectorSchema.CSV_IMPORT_LOG),
-                    writerProvider = writerProvider
+                    writerProvider = writerProvider,
+                    readBackProvider = readBackProvider
                 ) { cursor -> CsvExporter.toImportLogFields(readImportLogRow(cursor)) }
             )
 
@@ -455,11 +640,12 @@ internal class CollectorStore(
         orderBy: String,
         expectedCount: Long,
         writerProvider: (String) -> Writer,
+        readBackProvider: ((String) -> InputStream)?,
         rowMapper: (Cursor) -> List<String?>
     ): ExportFileResult {
-        writerProvider(fileName).use { writer ->
+        val written = writerProvider(fileName).use { writer ->
             db.query(tableName, columns.toTypedArray(), null, null, null, null, orderBy).use { cursor ->
-                return CsvExporter.writeTable(
+                CsvExporter.writeTable(
                     fileName = fileName,
                     columns = columns,
                     writer = writer,
@@ -470,6 +656,15 @@ internal class CollectorStore(
                     }
                 }
             }
+        }
+        return if (readBackProvider == null) {
+            written
+        } else {
+            CsvExporter.verifyWrittenStream(
+                expected = written,
+                readStream = { readBackProvider(fileName) },
+                expectedColumns = columns
+            )
         }
     }
 
@@ -502,6 +697,23 @@ internal class CollectorStore(
     // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
+
+    private fun <T> submitSync(action: () -> T): T {
+        check(!closed.get()) { "CollectorStore is closed" }
+        if (Thread.currentThread().id == writerThreadId.get()) {
+            return action()
+        }
+        val future = try {
+            writerExecutor.submit(Callable { action() })
+        } catch (e: RejectedExecutionException) {
+            throw IllegalStateException("CollectorStore is closed", e)
+        }
+        return try {
+            future.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
 
     private fun submitWrite(operation: String, action: () -> Unit): Boolean {
         if (closed.get()) return false
