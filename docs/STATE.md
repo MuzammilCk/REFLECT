@@ -3,9 +3,9 @@
 ## Active build — sole authorization record
 
 - Owner-authorized stage: **Build 003 — Data Collector**. Codex takes over lead orchestration and integration from Gemini Helium.
-- **AWAITING_VERIFIER** on `main`. The corrected candidate is `bddea9f991bd3a3894dfc2eea0060590a167d921` with APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Build 003 remains blocked pending fresh independent review and the owner gate.
-- Owner's 2026-12-26 instruction in this session explicitly permits Codex to implement, test, integrate and document only these corrections directly on main for this one cycle. This exception to AGENTS.md does not waive fresh non-Codex independent review or authorize C12 testing, Build 004 or collection.
-- The next permitted action is owner handoff to a fresh independent **non-Codex** verifier using the final assignment below. Resume on a real report. Experiment 001 collection is **NOT STARTED**.
+- **AWAITING_OWNER_REVIEW** on `main`. Supervised C12 run ended with stock Home restored, REFLECT stopped and Usage access off. B03-11's prescribed kill remains blocked. The owner accepted the fresh independent result **READY FOR SUPERVISED C12 TESTING** for `bddea9f991bd3a3894dfc2eea0060590a167d921`, APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`.
+- Owner authorization covers Build 003 B03-01–B03-12 supervised testing and state recording only. Preserve the reviewed APK. No implementation, Build 004 or gate acceptance authorized. Experiment 001 collection is **NOT STARTED**.
+- **Mandatory pre-collection correction for Build 004** — prevent permanent catalogue unlinking after reboot or null boot identity. Preserve uncertain historical gaps, restore defensible links for subsequent entries and prove zero future leakage from exported evidence.
 
 ### Build 003 — coordination
 
@@ -387,9 +387,45 @@ done
 - **Privacy and scope.** Source and `dexdump -d` inspection found no target package, class, label or serial in ReflectHome appTap output (`hasTarget` boolean). Identity remains in local launch rows. Host runner and subprocess code are absent from DEX. Staged paths and notes reviewed, `git diff --check` clean, all 18 sibling worktrees preserved and clean. No Gradle, manifest, spec, context or permission changes. No raw capture access, network, device commands, APK, device serial, CSV or raw log commits.
 - **AWAITING_VERIFIER.** No Android runtime, emulator, C12 or collection evidence. Pending owner-supervised B03-01–B03-12 after independent review and explicit authorization. Carry over Build 002 C12-08–C12-19, provisional F2, F3/F6/F7/F8, ordering ties and unverified OEM IDs. C12-20 remains skipped for safety due to the broken power button. No Build 004 or Experiment 001 start.
 
-### Fresh non-Codex independent verifier assignment — AWAITING_VERIFIER
+### Fresh non-Codex independent verifier assignment — completed, accepted by owner
 
 > Independently review Build 003 read-only in `/home/muzammilck/Projects/reflect`. You must be a fresh non-Codex verifier who did not author this candidate. Verify `bddea9f991bd3a3894dfc2eea0060590a167d921` against `e2db87b` (pre-correction state `50f6e62`) and APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Read STATE, AGENTS, spec §§1,3,4,5,7,8, context and all four Build 003 tasks. Recheck the preceding V01–V10 assignment and four limitations, then adversarially probe the six findings above, especially split-batch retries, rollback, unknown/cross-boot links, denied access, export-only timing replay and locked receiver failure. Run the eight cached JVM suites and cached host check above without recompiling. Check lint evidence, APK signature/manifest, DEX privacy, procedure syntax, scope and worktrees. No edits, commits, builds, APK replacement, network, raw capture access, adb/device commands, gate approval or collection. Report severity, exact file/line, evidence, unrun checks and a supervised C12 readiness recommendation.
+
+## 2026-12-26 — Supervised Build 003 C12 validation
+
+- The owner reported and accepted the fresh independent readiness result for the exact candidate and hash above, and authorized supervised C12 testing only. The one-cycle implementation exception has ended. Build 004 must correct permanent catalogue unlinking after reboot or unknown boot identity before collection. Carry over the other outstanding limits recorded above, including Build 002 C12-08–C12-19. C12-20 remains skipped for safety. Software lock and double-tap wake only.
+- Preflight found one authorized RMX2189, Android 11/API 30, installed 002 and stock `com.oppo.launcher/.Launcher`. Owner confirmed Realme UI 2.0, 3 GB, gesture navigation and safe lock/wake. Before installation, `HOME_SETTINGS` opened the picker. Owner saw stock selected and returned to stock, but a resolver check reported REFLECT. Stopped before install, reopened the picker and had the owner explicitly select System Launcher. Owner confirmed stock visually. Four stock resolver checks and remote pidof exit 1 with empty PID and completion marker confirmed recovery.
+- B03-12 APK audit passed. SHA-256 matched again immediately before install, v2 verified, only PACKAGE_USAGE_STATS, targeted MAIN+LAUNCHER queries outside application, allowBackup=false, one exported singleTask HomeActivity, no static receivers, services or providers. Two further stock checks passed. `adb install -r` succeeded, installed 3/003 confirmed and stock still resolved. No rebuild or data clearing.
+
+- Started tag-filtered capture in a new private local directory outside Git (700/600, two buffered lines excluded). Owner selected REFLECT, reported smooth scrolling, Back and reachable controls. Resolver agreed. No selection from controls or Back observed. B03-01 passed with repeated manual taps confirmed. Four denied attempts, each zero raw, inserted and deduplicated with explicit gap. Two sessions showed missingUsageAccess and blank prior fields. Owner confirmed local SAF read-back success before grant. Five headers and record widths matched, no usage rows. B03-04 initial batch contained 64 sorted launchable identities at sequence 1. B03-06 observed one profile, one duplicate-label group, distinct correctly formed IDs, no unknown serial. The session preceding the first scan had no link and an explicit timing gap.
+
+- B03-02/03. The first overlap and follow-up were still denied. The owner enabled access manually via Android Usage access settings and ADB confirmed the grant. The next local export showed seven denied attempts in total, then successful 24h import (3695 raw, 3695 inserted) and successful one-hour overlap (151 raw, 2 inserted, 149 deduplicated). All 3697 keys distinct, raw counts balanced, historical elapsed fields empty. No partial/failed query or actual >24h interval occurred.
+- B03-05/07/08. Catalogue unchanged across returns. No disposable test app available, so install/rename/remove deltas and profile failure untested. One requested selection matched its historical identity, session and subsequent previous app. Both initially denied sessions reconciled. All six sessions matched their latest eligible resumed event with correct nonnegative ages and zero Home substitutions. Owner used software lock and double-tap wake. The lock exit and next entry retained the same prior event with increased age. OEM component exclusions remain unverified.
+- B03-11. Android rejected `am kill com.reflect.launcher` with a KILL_BACKGROUND_PROCESSES permission denial while Settings was confirmed foreground. PID unchanged, prescribed kill test **BLOCKED**. Owner separately authorized persistence testing across stock Home shutdown and one short restart. Despite the initial visual report, repeated resolver checks returned REFLECT. Reopened HOME_SETTINGS. After explicit System Launcher selection, owner visual confirmation and repeated stock checks, remote pidof returned 1, no PID, completion marker and stock resolver. No force-stop needed.
+
+- Separate restart check passed. After owner reselected REFLECT, PID and process-run ID both changed. Older events, launches, catalogue rows, import logs and closed session exits survived. Session, selection and import IDs were unique within their own namespaces across both runs. New incremental import began at the successful overlap's end and added 32 events. This does not exercise abrupt process death.
+- B03-09/10. Three local SAF snapshots of five files each. Owner confirmed final `verified=true` and `writeErrors=0`. Independently parsed the actual exported UTF-8 CSVs with strict CSV parsing, checked headers, field counts, CRLF, empty null fields, Unicode and import counts. Final snapshot had 3729 unique usage events, 9 sessions, 2 launches, 64 catalogue rows and 10 import attempts. Both launches matched their catalogue identities and subsequent prior apps. All 9 contexts matched the latest eligible exported event and age. Eight catalogue links were temporally comparable, one pre-scan entry was unlinked with a gap. Counts describe the export instant. Actual DB-vs-SAF parity evidence is the app's verified read-back. No separate live DB dump.
+- B03-12. Owner explicitly restored System Launcher and confirmed stock visually. Repeated `com.oppo.launcher/.Launcher` results, empty PID output, `REMOTE_PIDOF_STATUS=1` and ADB completion marker confirmed shutdown. Scoped capture stopped. Owner disabled Usage access and returned Home. App-op denied and final stock/shutdown checks confirmed again. Both tap lines used `hasTarget=true`. No target identity fields or missing stop flags seen across 116 fresh diagnostics. No reboot, physical power button, force-stop or personal app change.
+- Privacy. Three original SAF sets remain in the owner's local internal-storage test folder. Android emulated storage retained 770/660 after chmod. The separate private validation directory outside Git holds notes, scoped diagnostics and all 15 CSV copies with verified 700/600 modes. Each copy's SHA-256 matched its phone original. No raw evidence or serial in Git.
+
+### Build 003 physical evidence for owner review
+
+| Check | C12 result | Limit or carryover |
+|---|---|---|
+| B03-01 | PASS for denied access | Granted-before-first-import pending state was not separately captured. |
+| B03-02 | PASS for granted import | Partial and failed query branches unobserved. |
+| B03-03 | PASS for overlap and successful cursor continuity | No physical interval over 24 hours. |
+| B03-04 | PASS | One initial batch, no preceding GAP. |
+| B03-05 | PARTIAL | No-op passed. Deltas and failed-profile behavior still require a safe fixture. |
+| B03-06 | PASS for observed identities | No secondary, unknown-serial or missing-label case demonstrated. |
+| B03-07 | PASS | No device clock rollback induced or observed. |
+| B03-08 | PARTIAL | Lock persistence passed. Recents, SystemUI and permission-dialog exclusions still need verified component identification. |
+| B03-09 | PASS | Local-only SAF export and read-back. Android mode limitation above. |
+| B03-10 | PARTIAL | Observed parity, nulls and Unicode passed. No catalogue label with comma, quote or embedded newline in this run. |
+| B03-11 | BLOCKED for prescribed kill | Separate controlled shutdown/restart persistence passed. Abrupt death remains open. |
+| B03-12 | PASS | APK audit and final recovery confirmed. |
+
+**Stopped for owner review.** Carry these limits into Build 004 alongside the mandatory pre-collection catalogue repair and earlier carryovers. No Build 003 acceptance, Build 004 start or Experiment 001 collection authorized.
 
 ## Append future entries
 
