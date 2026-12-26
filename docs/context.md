@@ -7,6 +7,26 @@
 - **The idea:** The home screen is the face of the phone and a reflection of its owner. REFLECT is a personal, adaptive Android interface that learns how I use my phone and reduces the interaction needed to reach my intentions. It should be simple to use, expressive and not a typical launcher. The long-term vision is to turn permitted observations into meaningful experiences, learn routines and preferences, and express that understanding through an interactive home screen. A personal knowledge graph, continual learning and potentially reinforcement learning may support this vision if evidence justifies them. Semantic perception is preferred; visual perception is deferred. Keep navigation predictable, learning separate from acting, and intelligence local. The home screen should remain usable even if intelligence fails.
 - The long-term vision is open to further design. Everything here is reference material, not implementation authorization; see `spec.md` for requirements and `STATE.md` for authorization.
 
+## Direction agreed during Build 004
+
+Design first for Muzammil and the 3 GB Realme C12. The launcher is the interface to a longer-term ambition of local personal intelligence. Keep navigation predictable and usable when inference, permissions or history are unavailable. Make data collection proportionate to a question. Defer market features and broad OEM support until they solve a real need.
+
+**Prediction and intention are distinct.** A behavioural model estimates likely actions. Explicit preferences and goals express what the owner wants. A decision policy reconciles those inputs when deciding what to surface. A frequent distraction may be easy to predict and unwelcome. An infrequent action may be important. Never infer values or goals from frequency alone. Preserve control, reversibility and trust. Start with a simple explicit override when building the personal launcher. These responsibilities need no separate engines today.
+
+### Provisional sequence
+
+1. **Instrumentation, Builds 001–004.** A neutral fixed alphabetical Home measures explicit choices. Prioritize trustworthy historical reconstruction, observable gaps, safe recovery and measured cost on this phone.
+2. **Behavioural discovery.** After acceptance, Experiment 001 and offline Lab evaluate the frozen alternatives on 14 days. A simple baseline winning is useful evidence. Investigate inconclusive results before adding signals.
+3. **Personal daily driver, tentatively 005.** Aim for a launcher the owner would prefer even if development stopped here. Explore stable anchors, fast search and alphabetical fallback, personal aesthetics, software lock and explicit preference overrides. Consider a bounded suggestion area stable across a visit only if justified. A contextual win is unnecessary.
+4. **Contextual understanding, tentatively 006 onward.** Explore routines and related transitions only when benefit and privacy costs are understood.
+5. **Personal memory.** Retain meaningful experiences with owner direction. A graph is optional.
+6. **Deeper intentional intelligence.** Extend early explicit controls to evolving goals only where evidence warrants continual learning or more complex models.
+7. **Personal expression.** Express understanding through interactions the owner finds meaningful.
+
+Offline HR@3 and MRR measure prediction under the alphabetical interface. Showing suggestions can itself change behaviour. Separately evaluate live benefit through time and interactions to intended launch, mistakes, stability, usefulness, perceived speed, effort, annoyance, trust, respect for preferences and resource cost. Avoid engagement optimization.
+
+Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
+
 ## Components
 
 ### Core (any launcher needs these)

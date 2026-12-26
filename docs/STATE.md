@@ -2,11 +2,11 @@
 
 ## Active build — sole authorization record
 
-- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **WORKERS IN PROGRESS**. Codex orchestrates and integrates under AGENTS.md. The prior implementation exception has expired.
+- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **INTEGRATION AND VALIDATION IN PROGRESS**. Owner authorized pragmatic direct implementation and integration, Home-entry usage imports without a 24h cap, full coverage before resolved context, a single tools button and per-visit scroll reset.
 - **Mandatory before collection** — recover historical catalogue linkage for later entries after reboot or unknown boot identity. Preserve uncertain earlier gaps and prove zero future leakage using exported evidence.
 - **Experiment 001 collection is NOT STARTED.** No device operations during kickoff. The implementation and schemas remain provisional pending validation, independent review and owner approval. Only explicit final owner approval can start the 14-day clock.
 
-### Build 004 — Gate A
+### Build 004 — original assignments (historical scope, superseded by realignment below)
 
 The owner explicitly requested four different agents to execute all four assignments. All started from `de345f3751808ecef722e4f51061d45ccd27de7c`, direct child of owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. No candidate or verifier yet.
 
@@ -463,6 +463,12 @@ done
 
 - The owner's follow-up supersedes manual dispatch for these four contracts. Confirmed clean worker HEADs at the common baseline, then dispatched worker 1 `/root/catalogue`, 2 `/root/persistence`, 3 `/root/replay` and 4 in separate Codex task `01a2b32b-b4b6-7601-94ab-829eee1b2ee4`. The fourth uses a separate task because the orchestrator and first three workers occupy all four local collaboration slots. No implementation by the integrator.
 - All work remains offline. Device execution, actual measurements, independent verification, owner acceptance and collection remain pending.
+
+## 2026-12-26 — Owner realignment during Build 004
+
+Owner authorized leaner execution, direct engineering and the three collector/UI changes above. Keep scientific gates, privacy and independent verification. Product roadmap and prediction versus intention are in context. Frozen spec unchanged. No collection, device operations or trial authorized here.
+
+At main d1b7554 all four worker branches still pointed at de345f3. Inspected uncommitted drafts in 1–3 (catalogue, persistence, synthetic replay). Missing host entry points and incomplete checks, no completed handoffs. Worker 4 procedure had no recorded changes. This resumed session is taking the lead under the owner's updated direction. Preserve worker trees, integrate scoped snapshots with attribution and finish directly on main. Reconcile procedure with actual controls. Build 003 evidence remains historical. Verified existing APK matches archived bddea9f bytes and recorded digest. Candidate, independent verification, C12 evidence, additional audit and readiness decisions pending.
 
 ## Append future entries
 
