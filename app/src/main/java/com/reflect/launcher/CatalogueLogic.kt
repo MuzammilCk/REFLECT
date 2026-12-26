@@ -500,8 +500,8 @@ internal object CatalogueLogic {
     private fun needsBaseline(history: List<CatalogueEntryRecord>, scan: CatalogueScanInput): Boolean {
         for (batch in history.groupBy { it.catalogueSeq }.toSortedMap(reverseOrder()).values) {
             val row = batch.first()
-            if (row.bootCount != scan.bootCount) return true
-            if (isBaseline(batch)) return row.effectiveWallMs > scan.effectiveWallMs
+            if (row.bootCount != scan.bootCount || row.effectiveWallMs > scan.effectiveWallMs) return true
+            if (isBaseline(batch)) return false
             if (!isDelta(batch)) return true
         }
         return true
@@ -530,6 +530,11 @@ internal object CatalogueLogic {
                 batch.all { it.bootCount == entryBootCount } &&
                 batch.any { it.effectiveElapsedRealtimeMs >= entryElapsedRealtimeMs }
             ) {
+                // An already observed change now lies in the wall-clock future.
+                // Older membership cannot be trusted until a fresh complete scan.
+                if (batch.any { it.bootCount == entryBootCount &&
+                        it.effectiveElapsedRealtimeMs < entryElapsedRealtimeMs && it.effectiveWallMs > entryWallMs }
+                ) bounded.clear()
                 omitted = true
                 if (isBaseline(batch)) omittedBaseline = true
                 continue

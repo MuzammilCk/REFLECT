@@ -166,3 +166,26 @@ internal fun checkCoverageAndRollback(store: CollectorStore) {
     checkRecomputedExport(store.export())
     check(runCatching { store.export { _, body -> body.dropLast(4) } }.exceptionOrNull() is ExportParityException)
 }
+
+internal fun checkBackwardsQuery(store: CollectorStore) {
+    store.commit(batch("r", 1, 0, 300, event(240, "A")))
+    val old = store.entry(session("r", 1, 250))
+    check(old.prevAppPackage == "A")
+    store.insertSessionEntry(old)
+    val invalid = batch("r", 2, 300, 250)
+    check(invalid.log.status == "failed")
+    store.commit(invalid)
+    check(store.querySessionsForContextReconciliation().single().contextStatus == "pendingImport")
+    store.insertSessionEntry(session("r", 2, 250).copy(contextStatus = "pendingImport"))
+    store.insertSessionEntry(session("r", 3, 310).copy(contextStatus = "pendingImport"))
+    for (retry in listOf(batch("r", 3, 300, 320), batch("r", 4, 200, 330, event(245, "B")))) {
+        store.commit(retry)
+        store.reconcileSessionsAfterImport(retry.log, true)
+        val rows = store.querySessionsForContextReconciliation(0)
+        check(rows.size == 3 && rows.all { it.contextStatus == "pendingImport" && it.prevAppId == null })
+        checkRecomputedExport(store.export())
+    }
+    val clean = batch("r", 5, 330, 400, event(335, "C"))
+    store.commit(clean)
+    check(store.entry(session("r", 4, 350)).prevAppPackage == "C")
+}

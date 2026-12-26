@@ -296,6 +296,13 @@ internal class CollectorStore(
                 if (batch.status == UsageImportLogic.STATUS_SUCCESS || batch.status == UsageImportLogic.STATUS_PARTIAL) {
                     invalidateStaleContexts(db, firstResume, lastResume, batch.gapNotes)
                 }
+                if (batch.queryEndWallMs < batch.queryStartWallMs) {
+                    // Invalidate old estimates atomically, including a prior app
+                    // carried through the rollback into a later Home entry.
+                    db.update(CollectorSchema.TABLE_HOME_SESSIONS, pendingContext(),
+                        "context_status = 'resolved' AND entry_wall_ms >= ? AND prev_app_event_wall_ms < ?",
+                        arrayOf(batch.queryEndWallMs.toString(), batch.queryStartWallMs.toString()))
+                }
                 db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
                 db.setTransactionSuccessful()
                 counts
@@ -544,7 +551,7 @@ internal class CollectorStore(
         return result
     }
 
-    fun completedCoverage(): List<LongRange> {
+    fun completedCoverage(forCursor: Boolean = false): List<LongRange> {
         val ranges = mutableListOf<LongRange>()
         dbForRead.rawQuery(
             "SELECT query_start_wall_ms, query_end_wall_ms FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
@@ -553,11 +560,20 @@ internal class CollectorStore(
         ).use { cursor ->
             while (cursor.moveToNext()) ranges.add(cursor.getLong(0) until cursor.getLong(1))
         }
-        return CollectorCoordinatorLogic.mergeCoverage(ranges)
+        val rollbacks = mutableListOf<LongRange>()
+        if (!forCursor) {
+            dbForRead.rawQuery(
+                "SELECT query_end_wall_ms, query_start_wall_ms FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                    "WHERE query_end_wall_ms < query_start_wall_ms", null
+            ).use { cursor ->
+                while (cursor.moveToNext()) rollbacks.add(cursor.getLong(0) until cursor.getLong(1))
+            }
+        }
+        return CollectorCoordinatorLogic.mergeCoverage(ranges, rollbacks)
     }
 
     // Stop at the first hole. A later manual one-hour query cannot skip a pending retry.
-    fun queryLastCompletedImportEnd(): Long? = completedCoverage().firstOrNull()?.last?.plus(1)
+    fun queryLastCompletedImportEnd(): Long? = completedCoverage(forCursor = true).firstOrNull()?.last?.plus(1)
 
     /**
      * Returns `true` if at least one `'success'` or `'partial'` import batch exists.

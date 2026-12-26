@@ -105,7 +105,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
         when (event) {
             is SessionBoundaryEvent.Entry -> {
                 submit { persistEntry(event) }
-                performImport(CollectorCoordinatorLogic.ImportMode.INCREMENTAL)
+                performImport(CollectorCoordinatorLogic.ImportMode.INCREMENTAL, entryWallMs = event.wallMs)
             }
             is SessionBoundaryEvent.Exit -> submit { persistExit(event) }
             is SessionBoundaryEvent.Gap -> submit { persistGap(event) }
@@ -245,7 +245,8 @@ internal class CollectorCoordinator private constructor(context: Context) {
 
     private fun performImport(
         mode: CollectorCoordinatorLogic.ImportMode,
-        onDone: ((CollectorStatusSnapshot) -> Unit)? = null
+        onDone: ((CollectorStatusSnapshot) -> Unit)? = null,
+        entryWallMs: Long? = null
     ) {
         submit {
             val nowWallMs = System.currentTimeMillis()
@@ -259,7 +260,10 @@ internal class CollectorCoordinator private constructor(context: Context) {
             }
             val window = CollectorCoordinatorLogic.computeNextImportWindow(
                 lastCompletedEndWallMs = previousEnd,
-                nowWallMs = nowWallMs,
+                // On detected rollback include the entry even if the worker ran
+                // later. A queued import past entry alone is not a reversal.
+                nowWallMs = if (entryWallMs != null && previousEnd != null && nowWallMs < previousEnd)
+                    minOf(entryWallMs, nowWallMs) else nowWallMs,
                 mode = mode
             )
             val batchSeq = importBatchSeq.incrementAndGet()

@@ -856,7 +856,17 @@ private fun checkV02OutOfOrderFutureBatchExcluded() {
     )
     history.addAll(b3.rows)
 
-    val at200 = CatalogueLogic.reconstructAtWallMsWithStatus(history, 200L)
+    // The new clean scan independently observed B at 150. The future-only
+    // label at 300 must not affect that snapshot or any preceding entry.
+    check(b3.rows.size == 3 && b3.rows.all { it.gapNote == "completeSnapshot:3" })
+    check(CatalogueLogic.reconstructForEntry(history, 200, 35, 4) == null)
+    check(CatalogueLogic.reconstructForEntry(history, 200, 50, 4)!!.candidates
+        .map { it.historicalLabel } == listOf("A", "B", "C"))
+    // Preserve V02 against the legacy exported delta sequence, where B
+    // appears ONLY in the wall-future batch.
+    val legacy = b1.rows + b2.rows + b3.rows.single { it.historicalLabel == "C" }
+        .copy(changeType = "ADDED", gapNote = null)
+    val at200 = CatalogueLogic.reconstructAtWallMsWithStatus(legacy, 200L)
     requireCheck(
         at200.targetSeq == 3L &&
             at200.candidates.none { it.packageName == "com.example.b" } &&
@@ -1002,7 +1012,9 @@ internal fun checkRecomputedExport(texts: Map<String, String>, usageAccessGrante
         val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
             r[3].toLong(), r[4].toLong(), r[11].toIntOrNull(), windows, events,
             usageAccessGranted = usageAccessGranted, coverage = CollectorCoordinatorLogic.mergeCoverage(
-                logs.filter { it[8] == "success" }.map { it[1].toLong() until it[2].toLong() }
+                logs.filter { it[8] == "success" }.map { it[1].toLong() until it[2].toLong() },
+                rows(CollectorSchema.CSV_IMPORT_LOG).filter { it[2].toLong() < it[1].toLong() }
+                    .map { it[2].toLong() until it[1].toLong() }
             ), catalogueHistory = history
         )
         val ctx = resolved.context

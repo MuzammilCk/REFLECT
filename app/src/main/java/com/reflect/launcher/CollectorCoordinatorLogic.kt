@@ -49,7 +49,7 @@ internal object CollectorCoordinatorLogic {
 
     // Android query end is exclusive. Neither a disconnected successful retry
     // nor a partial batch proves that nothing else resumed in between.
-    fun mergeCoverage(successes: List<LongRange>): List<LongRange> {
+    fun mergeCoverage(successes: List<LongRange>, rollbacks: List<LongRange> = emptyList()): List<LongRange> {
         val merged = mutableListOf<LongRange>()
         for (range in successes.sortedBy { it.first }) {
             if (range.isEmpty()) continue
@@ -57,7 +57,14 @@ internal object CollectorCoordinatorLogic {
             if (last == null || range.first > last.last + 1) merged.add(range)
             else if (range.last > last.last) merged[merged.lastIndex] = last.first..range.last
         }
-        return merged
+        // A failed backwards query means the same wall interval may describe
+        // two separate visits. A later overlap cannot disambiguate those events.
+        return rollbacks.fold<LongRange, List<LongRange>>(merged) { current, gap ->
+            current.flatMap { range ->
+                if (gap.last < range.first || gap.first > range.last) listOf(range)
+                else listOf(range.first until gap.first, (gap.last + 1)..range.last).filterNot { it.isEmpty() }
+            }
+        }
     }
 
     /**

@@ -25,6 +25,16 @@ private fun checkUnchangedReboot() {
 
 fun main() {
     checkUnchangedReboot()
+    val a = CatalogueLogic.diffCatalogue(emptyList(), observation(100, 100, 7)).rows
+    val expanded = listOf(personal.copy(entries = listOf(alpha, beta)), managed)
+    val ab = a + CatalogueLogic.diffCatalogue(a, observation(300, 150, 7, expanded)).rows
+    check(CatalogueLogic.reconstructForEntry(ab, 200, 170, 7) == null)
+    val recovery = CatalogueLogic.diffCatalogue(ab, observation(180, 180, 7, expanded)).rows
+    check(recovery.size == 3 && recovery.all { it.gapNote == "completeSnapshot:3" })
+    val recovered = ab + recovery
+    check(CatalogueLogic.reconstructForEntry(recovered, 200, 200, 7)!!.candidates.any { it.packageName == "B" })
+    check(CatalogueLogic.reconstructForEntry(recovered, 140, 140, 7)!!.candidates.none { it.packageName == "B" })
+    println("CatalogueRecoveryChecks: PASS")
 }
 
 internal fun checkCatalogueRecoveryPersistence(store: CollectorStore) {
