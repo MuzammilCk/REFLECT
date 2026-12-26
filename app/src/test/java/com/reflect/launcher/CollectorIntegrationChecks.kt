@@ -1014,7 +1014,8 @@ internal fun checkRecomputedExport(texts: Map<String, String>, usageAccessGrante
             usageAccessGranted = usageAccessGranted, coverage = CollectorCoordinatorLogic.mergeCoverage(
                 logs.filter { it[8] == "success" }.map { it[1].toLong() until it[2].toLong() },
                 rows(CollectorSchema.CSV_IMPORT_LOG).filter { it[2].toLong() < it[1].toLong() }
-                    .map { it[2].toLong() until it[1].toLong() }
+                    .map { it[2].toLong() until it[1].toLong() } +
+                    logs.flatMap { UsageImportLogic.rollbackBackfills(it[13]) }
             ), catalogueHistory = history
         )
         val ctx = resolved.context

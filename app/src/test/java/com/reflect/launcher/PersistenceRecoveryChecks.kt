@@ -172,18 +172,25 @@ internal fun checkBackwardsQuery(store: CollectorStore) {
     val old = store.entry(session("r", 1, 250))
     check(old.prevAppPackage == "A")
     store.insertSessionEntry(old)
+    store.insertSessionEntry(store.entry(session("r", 5, 247)))
     val invalid = batch("r", 2, 300, 250)
     check(invalid.log.status == "failed")
     store.commit(invalid)
     check(store.querySessionsForContextReconciliation().single().contextStatus == "pendingImport")
     store.insertSessionEntry(session("r", 2, 250).copy(contextStatus = "pendingImport"))
     store.insertSessionEntry(session("r", 3, 310).copy(contextStatus = "pendingImport"))
-    for (retry in listOf(batch("r", 3, 300, 320), batch("r", 4, 200, 330, event(245, "B")))) {
+    for (retry in listOf(batch("r", 3, 300, 320), batch("r", 4, 200, 330, event(240, "A"), event(245, "B")))) {
         store.commit(retry)
         store.reconcileSessionsAfterImport(retry.log, true)
         val rows = store.querySessionsForContextReconciliation(0)
-        check(rows.size == 3 && rows.all { it.contextStatus == "pendingImport" && it.prevAppId == null })
-        checkRecomputedExport(store.export())
+        check(rows.size == 4 && rows.drop(1).all { it.contextStatus == "pendingImport" && it.prevAppId == null })
+        val exported = store.export()
+        if (retry.log.queryEndWallMs == 320L) check(rows.first().prevAppPackage == "A")
+        else {
+            check(rows.first().contextStatus == "pendingImport" && rows.first().prevAppId == null)
+            check("clockJump:backfillMs=300>245" in exported.getValue("import_log.csv"))
+        }
+        checkRecomputedExport(exported)
     }
     val clean = batch("r", 5, 330, 400, event(335, "C"))
     store.commit(clean)

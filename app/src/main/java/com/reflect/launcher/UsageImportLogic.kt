@@ -344,9 +344,15 @@ internal object UsageImportLogic {
     // A descent high -> low crosses precisely those Home entries in [low, high).
     // The union of adjacent descents covers every earlier-high / later-low pair.
     fun clockJumpWindows(gapNotes: String?): List<LongRange> =
+        recordedWindows(gapNotes, "clockJump:backwardMs=")
+
+    fun rollbackBackfills(gapNotes: String?): List<LongRange> =
+        recordedWindows(gapNotes, "clockJump:backfillMs=")
+
+    private fun recordedWindows(gapNotes: String?, prefix: String): List<LongRange> =
         gapNotes.orEmpty().split(';').mapNotNull { note ->
             val step = note.trim()
-            if (!step.startsWith("clockJump:backwardMs=")) return@mapNotNull null
+            if (!step.startsWith(prefix)) return@mapNotNull null
             val endpoints = step.substringAfter('=').split('>')
             if (endpoints.size != 2) return@mapNotNull null
             val high = endpoints[0].toLongOrNull() ?: return@mapNotNull null

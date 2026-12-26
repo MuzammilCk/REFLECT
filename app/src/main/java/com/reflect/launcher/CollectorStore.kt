@@ -288,7 +288,17 @@ internal class CollectorStore(
                     insertedCount = inserted,
                     deduplicatedCount = deduplicated
                 )
+                // The first observed time after a reversal is not its true floor.
+                // A subsequent overlap can discover an earlier resume belonging
+                // to the new epoch. Record the uncertainty for export-only replay.
+                val priorHigh = if (firstResume == Long.MAX_VALUE) null else db.rawQuery(
+                    "SELECT MAX(query_start_wall_ms) FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                        "WHERE query_end_wall_ms < query_start_wall_ms", null
+                ).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+                val backfill = priorHigh?.takeIf { firstResume < it }
                 val resolvedBatch = batch.copy(
+                    gapNotes = if (backfill == null) batch.gapNotes else
+                        listOfNotNull(batch.gapNotes, "clockJump:backfillMs=$backfill>$firstResume").joinToString("; "),
                     rawCount = counts.rawCount,
                     insertedCount = counts.insertedCount,
                     deduplicatedCount = counts.deduplicatedCount
@@ -296,12 +306,14 @@ internal class CollectorStore(
                 if (batch.status == UsageImportLogic.STATUS_SUCCESS || batch.status == UsageImportLogic.STATUS_PARTIAL) {
                     invalidateStaleContexts(db, firstResume, lastResume, batch.gapNotes)
                 }
-                if (batch.queryEndWallMs < batch.queryStartWallMs) {
+                if (backfill != null || batch.queryEndWallMs < batch.queryStartWallMs) {
+                    val low = if (backfill != null) firstResume else batch.queryEndWallMs
+                    val high = backfill ?: batch.queryStartWallMs
                     // Invalidate old estimates atomically, including a prior app
                     // carried through the rollback into a later Home entry.
                     db.update(CollectorSchema.TABLE_HOME_SESSIONS, pendingContext(),
                         "context_status = 'resolved' AND entry_wall_ms >= ? AND prev_app_event_wall_ms < ?",
-                        arrayOf(batch.queryEndWallMs.toString(), batch.queryStartWallMs.toString()))
+                        arrayOf(low.toString(), high.toString()))
                 }
                 db.insertOrThrow(CollectorSchema.TABLE_IMPORT_LOG, null, toImportLogValues(resolvedBatch))
                 db.setTransactionSuccessful()
@@ -563,10 +575,15 @@ internal class CollectorStore(
         val rollbacks = mutableListOf<LongRange>()
         if (!forCursor) {
             dbForRead.rawQuery(
-                "SELECT query_end_wall_ms, query_start_wall_ms FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
-                    "WHERE query_end_wall_ms < query_start_wall_ms", null
+                "SELECT query_end_wall_ms, query_start_wall_ms, gap_notes FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                    "WHERE query_end_wall_ms < query_start_wall_ms OR gap_notes LIKE '%clockJump:backfillMs=%'", null
             ).use { cursor ->
-                while (cursor.moveToNext()) rollbacks.add(cursor.getLong(0) until cursor.getLong(1))
+                while (cursor.moveToNext()) {
+                    val end = cursor.getLong(0)
+                    val start = cursor.getLong(1)
+                    if (end < start) rollbacks.add(end until start)
+                    rollbacks.addAll(UsageImportLogic.rollbackBackfills(cursor.getString(2)))
+                }
             }
         }
         return CollectorCoordinatorLogic.mergeCoverage(ranges, rollbacks)
