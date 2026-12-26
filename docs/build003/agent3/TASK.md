@@ -167,4 +167,42 @@ Do **not** run `:app:assembleDebug` (preserve candidate APK until Wave 3B). Zero
 
 ### Wave 3A Progress
 
-Status: assigned (Wave 3A — awaiting owner dispatch).
+- Status: **ready for integration** (Wave 3A).
+- Branch: `reflect/build003/agent3-w3`
+- Baseline SHA: `09611ca2e0e502177a3811692a471912b1a54b99`
+- Implementation + checks commit: `284900ea8cff2c2ab78033c55ff071d8ba99dbfd`
+- Changed files (strictly within Wave 3A writable scope):
+  - `app/src/main/java/com/reflect/launcher/CatalogueLogic.kt`:
+    - **V02:** Replaced `latestSeqAtOrBefore` delegation in `reconstructAtWallMsWithStatus` with per-`catalogueSeq` batch filtering (`batch.maxOf { it.effectiveWallMs } <= atWallMs`) replayed in ascending `catalogueSeq` order via private helper `reconstructFromEligible`. When any batch with `catalogueSeq < targetSeq` is excluded as out-of-order future, sets `status = STATUS_OK_WITH_GAPS` and appends fixed gap note `outOfOrderFutureBatchExcluded` (zero excluded app identity leaked). Kept `reconstructAtSeqWithStatus` behavior unchanged.
+    - **V03:** Added `skippedEntryCount: Int = 0` to `ProfileScanOutcome`, `GAP_ENTRIES_UNREADABLE_PREFIX = "entriesUnreadable:"`, `entriesUnreadableGapNote(skippedCount, userSerial)`, non-negative `require` validation, deterministic profile sort tie-breaker, and `entriesUnreadable:` support in `parseGapSerial`. When `skippedEntryCount > 0`, `diffCatalogue` marks that profile incomplete (`failedSerials`, never `REMOVED`, including when `forceSnapshot = true`), emits `GAP` row (`app_id = "__gap__"`, `is_launchable = null`, `gap_note = "entriesUnreadable:<count>:<serialOrUnknown>"`), and sets `hasGap = true`, while cleanly read profiles still emit normally.
+  - `app/src/main/java/com/reflect/launcher/CatalogueTracker.kt`:
+    - **V03:** Counted `skippedEntries++` whenever `info.componentName` is `null` or throws `RuntimeException` and passed `skippedEntryCount = skippedEntries` to `ProfileScanOutcome`.
+    - **V07:** Added trailing optional `bootCountProvider: (() -> Int?)? = null` (defaults to existing safe `Settings.Global.getInt` read when `null`) and moved capture of `effectiveWallMs`, `effectiveElapsedRealtimeMs`, `timezoneId`, `utcOffsetMs`, and `bootCount` into `buildScanInput(...)` called **after** profile/activity enumeration completes (on all return paths). Preserved `storageSerializer` and zero Logcat inventory logging.
+  - `app/src/test/java/com/reflect/launcher/CatalogueChecks.kt`:
+    - Added `checkOutOfOrderFutureBatchExcludedAtWallMs` (exact V02 repro `(1,100,A),(2,300,B),(3,150,C)` at `200`, fixed gap note & zero identity leak, reversed-order determinism, unchanged `reconstructAtSeqWithStatus`, normal monotonic `ok` status, before-earliest `noCatalogueAtTime`, and atomic mixed-batch exclusion).
+    - Added `checkSkippedEntryCountEmitsGapAndNeverRemovesApps` (exact V03 repro with normal diff, `forceSnapshot = true` on known + unknown serials, mixed partial profile 0 + clean profile 10 `ADDED`, reconstruction preservation with `okWithGaps`, and clean empty `skippedEntryCount = 0` removal).
+
+#### Commands and actual results
+
+- Offline Gradle compile and lint (`:app:assembleDebug` deliberately NOT run):
+  ```sh
+  export CACHE="$HOME/.cache/reflect-build001"
+  export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+  ./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug
+  ```
+  Outcome: `BUILD SUCCESSFUL in 2m 56s` (`27 actionable tasks: 27 executed`; pre-existing `WARNING: platform-tools package is not installed.`). `app/build/reports/lint-results-debug.txt`: `0 errors, 12 warnings` (zero issues in `CatalogueLogic.kt` or `CatalogueTracker.kt`).
+- Standalone pure-Kotlin checks on cached JDK 17:
+  ```sh
+  STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+  "$JAVA_HOME/bin/java" -cp "app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB" com.reflect.launcher.CatalogueChecksKt
+  ```
+  Outcome: exited `0` — `CatalogueChecks: PASS (9 checks)`.
+- Static check: `grep -n "Log\.\|println\|android\.util\.Log"` on `CatalogueLogic.kt` and `CatalogueTracker.kt` returned no matches.
+
+#### Unrun checks & handoff notes
+
+- `:app:assembleDebug` intentionally skipped per Wave 3A instructions (candidate APK preserved until Wave 3B).
+- `:app:testDebugUnitTest` not run (no JUnit dependency in repository; executes `0` tests).
+- Android runtime / device / ADB execution of `CatalogueTracker` (`LauncherApps`, `UserManager`, `bootCountProvider`) not run (Wave 3A is offline JVM/compile only).
+- Wave 3B note: `CatalogueTracker` now exposes optional trailing `bootCountProvider: (() -> Int?)? = null` so the coordinator can supply a background-cached boot count.
+- Blockers: none. Ready for Wave 3A integration.

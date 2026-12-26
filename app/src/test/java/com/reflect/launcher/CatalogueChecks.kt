@@ -648,6 +648,284 @@ private fun checkDeterminismAcrossPermutations() {
     requireCheck(recForwardWall == recForwardSeq) { "reconstructAtWallMs and reconstructAtSeq must match at seq 2" }
 }
 
+private fun rawRecord(
+    seq: Long,
+    wallMs: Long,
+    elapsedMs: Long,
+    changeType: String,
+    pkg: String,
+    cls: String,
+    label: String,
+    serial: Long? = 0L,
+    isLaunchable: Int? = 1,
+    gapNote: String? = null,
+): CatalogueEntryRecord = CatalogueEntryRecord(
+    catalogueSeq = seq,
+    effectiveWallMs = wallMs,
+    effectiveElapsedRealtimeMs = elapsedMs,
+    changeType = changeType,
+    appId = CatalogueLogic.buildAppId(pkg, cls, serial),
+    packageName = pkg,
+    className = cls,
+    userSerial = CatalogueLogic.normalizeUserSerial(serial),
+    historicalLabel = label,
+    isLaunchable = isLaunchable,
+    timezoneId = "Asia/Kolkata",
+    utcOffsetMs = 19_800_000,
+    bootCount = 7,
+    gapNote = gapNote,
+)
+
+private fun checkOutOfOrderFutureBatchExcludedAtWallMs() {
+    // Exact V02 repro: (1, 100, A), (2, 300, B), (3, 150, C) queried at atWallMs = 200.
+    val history = listOf(
+        rawRecord(1L, 100L, 10L, CatalogueLogic.CHANGE_INITIAL, "com.example.a", "com.example.a.Main", "Alpha"),
+        rawRecord(2L, 300L, 30L, CatalogueLogic.CHANGE_ADDED, "com.example.b", "com.example.b.Secret", "BetaSecret"),
+        rawRecord(3L, 150L, 20L, CatalogueLogic.CHANGE_ADDED, "com.example.c", "com.example.c.Main", "Gamma"),
+    )
+
+    val rec = CatalogueLogic.reconstructAtWallMsWithStatus(history, 200L)
+    requireCheck(rec.targetSeq == 3L) { "Expected targetSeq=3, got ${rec.targetSeq}" }
+    requireCheck(rec.candidates.map { it.packageName } == listOf("com.example.a", "com.example.c")) {
+        "V02: future batch (2, 300, B) must be excluded at wallMs=200, got ${rec.candidates}"
+    }
+    requireCheck(rec.status == CatalogueLogic.STATUS_OK_WITH_GAPS) {
+        "Expected okWithGaps when an earlier-seq future batch is excluded, got ${rec.status}"
+    }
+    requireCheck(rec.gapNotes == listOf("outOfOrderFutureBatchExcluded")) {
+        "Expected fixed gap note outOfOrderFutureBatchExcluded, got ${rec.gapNotes}"
+    }
+    val joinedNotes = rec.gapNotes.joinToString(",")
+    requireCheck(
+        !joinedNotes.contains("com.example.b") &&
+            !joinedNotes.contains("Secret") &&
+            !joinedNotes.contains("BetaSecret"),
+    ) {
+        "Gap notes must not leak excluded app identity: $joinedNotes"
+    }
+
+    // Order independence across reversed history rows.
+    val recReversed = CatalogueLogic.reconstructAtWallMsWithStatus(history.reversed(), 200L)
+    requireCheck(recReversed == rec) { "reconstructAtWallMsWithStatus must be order-independent" }
+
+    // reconstructAtSeqWithStatus remains unchanged (seq=3 replays seq 1, 2, 3).
+    val recBySeq = CatalogueLogic.reconstructAtSeqWithStatus(history, 3L)
+    requireCheck(recBySeq.candidates.map { it.packageName } == listOf("com.example.a", "com.example.b", "com.example.c")) {
+        "reconstructAtSeqWithStatus must remain unchanged and include seq 1..3"
+    }
+    requireCheck(recBySeq.status == CatalogueLogic.STATUS_OK && recBySeq.gapNotes.isEmpty()) {
+        "reconstructAtSeqWithStatus must stay ok with empty gapNotes"
+    }
+
+    // Normal monotonic sequences still return status == ok with empty gapNotes.
+    val monotonic = listOf(
+        rawRecord(1L, 100L, 10L, CatalogueLogic.CHANGE_INITIAL, "com.example.a", "com.example.a.Main", "Alpha"),
+        rawRecord(2L, 200L, 20L, CatalogueLogic.CHANGE_ADDED, "com.example.b", "com.example.b.Main", "Beta"),
+        rawRecord(3L, 300L, 30L, CatalogueLogic.CHANGE_ADDED, "com.example.c", "com.example.c.Main", "Gamma"),
+    )
+    val monoAt200 = CatalogueLogic.reconstructAtWallMsWithStatus(monotonic, 200L)
+    requireCheck(monoAt200.targetSeq == 2L) { "Expected monotonic targetSeq=2, got ${monoAt200.targetSeq}" }
+    requireCheck(monoAt200.candidates.map { it.packageName } == listOf("com.example.a", "com.example.b")) {
+        "Unexpected monotonic candidates: ${monoAt200.candidates}"
+    }
+    requireCheck(monoAt200.status == CatalogueLogic.STATUS_OK && monoAt200.gapNotes.isEmpty()) {
+        "Normal monotonic sequence must return status=ok with empty gapNotes: $monoAt200"
+    }
+
+    // Before earliest eligible batch: noCatalogueAtTime.
+    val beforeAll = CatalogueLogic.reconstructAtWallMsWithStatus(history, 99L)
+    requireCheck(beforeAll.targetSeq == null && beforeAll.candidates.isEmpty() && beforeAll.status == CatalogueLogic.STATUS_NO_CATALOGUE_AT_TIME) {
+        "Expected noCatalogueAtTime before earliest batch"
+    }
+
+    // Multi-row batch where one row is <= atWallMs and another is > atWallMs must be excluded as a whole.
+    val mixedBatch = listOf(
+        rawRecord(1L, 100L, 10L, CatalogueLogic.CHANGE_INITIAL, "com.example.a", "com.example.a.Main", "Alpha"),
+        rawRecord(2L, 180L, 20L, CatalogueLogic.CHANGE_ADDED, "com.example.d", "com.example.d.Main", "Delta"),
+        rawRecord(2L, 250L, 25L, CatalogueLogic.CHANGE_ADDED, "com.example.e", "com.example.e.Main", "Epsilon"),
+        rawRecord(3L, 190L, 30L, CatalogueLogic.CHANGE_ADDED, "com.example.c", "com.example.c.Main", "Gamma"),
+    )
+    val recMixed = CatalogueLogic.reconstructAtWallMsWithStatus(mixedBatch, 200L)
+    requireCheck(recMixed.candidates.map { it.packageName } == listOf("com.example.a", "com.example.c")) {
+        "Mixed batch with max effectiveWallMs > atWallMs must be excluded atomically: ${recMixed.candidates}"
+    }
+    requireCheck(recMixed.status == CatalogueLogic.STATUS_OK_WITH_GAPS && recMixed.gapNotes == listOf("outOfOrderFutureBatchExcluded")) {
+        "Expected okWithGaps with outOfOrderFutureBatchExcluded for mixed batch: $recMixed"
+    }
+}
+
+private fun checkSkippedEntryCountEmitsGapAndNeverRemovesApps() {
+    val history = ArrayList<CatalogueEntryRecord>()
+
+    // Initial scan: profile 0 has A, unknown profile has U1.
+    val d1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 1_000L,
+            elapsedMs = 100L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(entry("com.example.a", "com.example.a.Main", "Alpha", 0L)),
+                ),
+                ProfileScanOutcome(
+                    userSerial = null,
+                    entries = listOf(entry("com.example.u1", "com.example.u1.Main", "UnknownOne", null)),
+                ),
+            ),
+        ),
+    )
+    requireCheck(d1.catalogueSeq == 1L && !d1.hasGap) { "Expected clean INITIAL seq=1" }
+    history.addAll(d1.rows)
+
+    // Exact V03 repro (normal diff): empty profile 0 with readSucceeded=true, skippedEntryCount=1.
+    val dPartial = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 2_000L,
+            elapsedMs = 200L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = emptyList(),
+                    readSucceeded = true,
+                    skippedEntryCount = 1,
+                ),
+            ),
+        ),
+    )
+    requireCheck(dPartial.catalogueSeq == 2L && dPartial.hasGap && !dPartial.changed) {
+        "Expected hasGap=true and changed=false on skippedEntryCount=1: $dPartial"
+    }
+    requireCheck(dPartial.rows.size == 1) { "Expected exactly 1 GAP row, got ${dPartial.rows}" }
+    val gap1 = dPartial.rows[0]
+    requireCheck(
+        gap1.changeType == CatalogueLogic.CHANGE_GAP &&
+            gap1.appId == CatalogueLogic.GAP_APP_ID &&
+            gap1.isLaunchable == null &&
+            gap1.userSerial == 0L &&
+            gap1.gapNote == "entriesUnreadable:1:0",
+    ) {
+        "Unexpected V03 GAP row: $gap1"
+    }
+    requireCheck(dPartial.rows.none { it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "V03: skippedEntryCount > 0 must NEVER emit REMOVED"
+    }
+    history.addAll(dPartial.rows)
+
+    val recAfterPartial = CatalogueLogic.reconstructAtSeqWithStatus(history, 2L)
+    requireCheck(recAfterPartial.status == CatalogueLogic.STATUS_OK_WITH_GAPS) { "Expected okWithGaps" }
+    requireCheck(recAfterPartial.candidates.map { it.packageName } == listOf("com.example.a", "com.example.u1")) {
+        "App A must remain active after skipped-entry scan: ${recAfterPartial.candidates}"
+    }
+
+    // V03 with forceSnapshot=true: must NOT remove A from profile 0 or U1 from unknown profile.
+    val dSnapPartial = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 3_000L,
+            elapsedMs = 300L,
+            forceSnapshot = true,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = emptyList(),
+                    readSucceeded = true,
+                    skippedEntryCount = 2,
+                ),
+                ProfileScanOutcome(
+                    userSerial = null,
+                    entries = emptyList(),
+                    readSucceeded = true,
+                    skippedEntryCount = 1,
+                ),
+            ),
+        ),
+    )
+    requireCheck(dSnapPartial.hasGap && !dSnapPartial.changed) {
+        "forceSnapshot with only skipped-entry profiles must emit GAPs only: $dSnapPartial"
+    }
+    requireCheck(dSnapPartial.rows.none { it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "V03: forceSnapshot=true with skippedEntryCount > 0 must NEVER emit REMOVED"
+    }
+    requireCheck(dSnapPartial.rows.map { it.gapNote }.toSet() == setOf("entriesUnreadable:2:0", "entriesUnreadable:1:unknown")) {
+        "Expected exact entriesUnreadable notes for profile 0 and unknown: ${dSnapPartial.rows.map { it.gapNote }}"
+    }
+    requireCheck(dSnapPartial.rows.all { it.appId == CatalogueLogic.GAP_APP_ID && it.isLaunchable == null }) {
+        "All GAP rows must have appId=__gap__ and isLaunchable=null"
+    }
+    history.addAll(dSnapPartial.rows)
+
+    val recAfterSnap = CatalogueLogic.reconstructAtSeqWithStatus(history, dSnapPartial.catalogueSeq!!)
+    requireCheck(recAfterSnap.status == CatalogueLogic.STATUS_OK_WITH_GAPS) { "Expected okWithGaps after partial snapshot" }
+    requireCheck(recAfterSnap.candidates.map { it.packageName } == listOf("com.example.a", "com.example.u1")) {
+        "A and U1 must survive forceSnapshot with skipped entries: ${recAfterSnap.candidates}"
+    }
+
+    // V03 with partial profile 0 + clean second profile 10 (ADDED W1).
+    val dMixedProfiles = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 4_000L,
+            elapsedMs = 400L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = emptyList(),
+                    readSucceeded = true,
+                    skippedEntryCount = 1,
+                ),
+                ProfileScanOutcome(
+                    userSerial = 10L,
+                    entries = listOf(entry("com.example.w1", "com.example.w1.Main", "Work1", 10L)),
+                    readSucceeded = true,
+                    skippedEntryCount = 0,
+                ),
+            ),
+        ),
+    )
+    requireCheck(dMixedProfiles.hasGap && dMixedProfiles.changed) {
+        "Expected hasGap=true and changed=true when clean profile adds W1"
+    }
+    requireCheck(dMixedProfiles.rows.none { it.userSerial == 0L && it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "Partial profile 0 must NEVER emit REMOVED"
+    }
+    requireCheck(dMixedProfiles.rows.any { it.changeType == CatalogueLogic.CHANGE_ADDED && it.packageName == "com.example.w1" && it.userSerial == 10L }) {
+        "Clean second profile 10 must still emit ADDED W1"
+    }
+    requireCheck(dMixedProfiles.rows.any { it.changeType == CatalogueLogic.CHANGE_GAP && it.appId == CatalogueLogic.GAP_APP_ID && it.isLaunchable == null && it.gapNote == "entriesUnreadable:1:0" }) {
+        "Expected entriesUnreadable:1:0 GAP row alongside clean profile ADDED"
+    }
+    history.addAll(dMixedProfiles.rows)
+
+    val recAfterMixed = CatalogueLogic.reconstructAtSeqWithStatus(history, dMixedProfiles.catalogueSeq!!)
+    requireCheck(recAfterMixed.status == CatalogueLogic.STATUS_OK_WITH_GAPS) { "Expected okWithGaps" }
+    requireCheck(recAfterMixed.candidates.map { it.packageName } == listOf("com.example.a", "com.example.u1", "com.example.w1")) {
+        "Expected [A, U1, W1] after mixed scan, got ${recAfterMixed.candidates}"
+    }
+
+    // Cleanly read empty profile 0 (skippedEntryCount = 0) DOES remove A.
+    val dCleanEmpty = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = scan(
+            wallMs = 5_000L,
+            elapsedMs = 500L,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = emptyList(),
+                    readSucceeded = true,
+                    skippedEntryCount = 0,
+                ),
+            ),
+        ),
+    )
+    requireCheck(!dCleanEmpty.hasGap && dCleanEmpty.changed) { "Clean empty read should not set hasGap" }
+    requireCheck(dCleanEmpty.rows.size == 1 && dCleanEmpty.rows[0].changeType == CatalogueLogic.CHANGE_REMOVED && dCleanEmpty.rows[0].packageName == "com.example.a") {
+        "Clean empty profile 0 with skippedEntryCount=0 must remove A: ${dCleanEmpty.rows}"
+    }
+}
+
 fun runCatalogueChecks(): Int {
     val checks = listOf(
         "appIdFormatAndSerialNormalization" to ::checkAppIdFormatAndSerialNormalization,
@@ -657,6 +935,8 @@ fun runCatalogueChecks(): Int {
         "pointInTimeReconstructionZeroFutureLeakage" to ::checkPointInTimeReconstructionZeroFutureLeakage,
         "snapshotPreservesUnreadableProfileEntries" to ::checkSnapshotPreservesUnreadableProfileEntries,
         "determinismAcrossPermutations" to ::checkDeterminismAcrossPermutations,
+        "outOfOrderFutureBatchExcludedAtWallMs" to ::checkOutOfOrderFutureBatchExcludedAtWallMs,
+        "skippedEntryCountEmitsGapAndNeverRemovesApps" to ::checkSkippedEntryCountEmitsGapAndNeverRemovesApps,
     )
     for ((name, check) in checks) {
         try {

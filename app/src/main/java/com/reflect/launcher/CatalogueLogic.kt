@@ -14,6 +14,7 @@ internal data class ProfileScanOutcome(
     val entries: List<RawCatalogueEntry> = emptyList(),
     val readSucceeded: Boolean = true,
     val gapNote: String? = null,
+    val skippedEntryCount: Int = 0,
 )
 
 internal data class CatalogueScanInput(
@@ -77,6 +78,8 @@ internal object CatalogueLogic {
     const val GAP_APP_ID = "__gap__"
     const val GAP_PROFILES_UNAVAILABLE = "profilesUnavailable"
     const val GAP_PROFILE_READ_FAILED_PREFIX = "profileReadFailed:"
+    const val GAP_ENTRIES_UNREADABLE_PREFIX = "entriesUnreadable:"
+    const val GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED = "outOfOrderFutureBatchExcluded"
     const val GAP_PROFILE_SERIAL_UNKNOWN = "profileSerialUnknown"
     const val GAP_MISSING_LABEL = "missingLabel"
 
@@ -131,6 +134,12 @@ internal object CatalogueLogic {
         return "$GAP_PROFILE_READ_FAILED_PREFIX$token"
     }
 
+    fun entriesUnreadableGapNote(skippedCount: Int, userSerial: Long?): String {
+        val normalized = normalizeUserSerial(userSerial)
+        val token = normalized?.toString() ?: SERIAL_UNKNOWN_TOKEN
+        return "$GAP_ENTRIES_UNREADABLE_PREFIX$skippedCount:$token"
+    }
+
     fun diffCatalogue(
         previousHistory: List<CatalogueEntryRecord>,
         scan: CatalogueScanInput,
@@ -171,11 +180,15 @@ internal object CatalogueLogic {
                 { normalizeUserSerial(it.userSerial) == null },
                 { normalizeUserSerial(it.userSerial) ?: Long.MAX_VALUE },
                 { it.readSucceeded },
+                { it.skippedEntryCount },
                 { it.gapNote.orEmpty() },
             ),
         )
 
         for (profile in orderedProfiles) {
+            require(profile.skippedEntryCount >= 0) {
+                "skippedEntryCount must be non-negative: ${profile.skippedEntryCount}"
+            }
             val normalizedProfileSerial = normalizeUserSerial(profile.userSerial)
             if (!profile.readSucceeded) {
                 failedSerials.add(normalizedProfileSerial)
@@ -187,6 +200,18 @@ internal object CatalogueLogic {
                         scan = scan,
                         userSerial = normalizedProfileSerial,
                         gapNote = note,
+                    ),
+                )
+            } else if (profile.skippedEntryCount > 0) {
+                // Treat any profile with unreadable skipped entries as incomplete: never emit
+                // REMOVED for that profile (including when forceSnapshot=true).
+                failedSerials.add(normalizedProfileSerial)
+                gapRows.add(
+                    gapRecord(
+                        seq = nextSeq,
+                        scan = scan,
+                        userSerial = normalizedProfileSerial,
+                        gapNote = entriesUnreadableGapNote(profile.skippedEntryCount, normalizedProfileSerial),
                     ),
                 )
             } else {
@@ -291,12 +316,19 @@ internal object CatalogueLogic {
         targetSeq: Long,
     ): ReconstructionResult {
         val eligible = history.filter { it.catalogueSeq <= targetSeq }
+        return reconstructFromEligible(eligible)
+    }
+
+    private fun reconstructFromEligible(
+        eligible: List<CatalogueEntryRecord>,
+        extraGapNotes: List<String> = emptyList(),
+    ): ReconstructionResult {
         if (eligible.isEmpty()) {
             return ReconstructionResult(
                 targetSeq = null,
                 candidates = emptyList(),
                 status = STATUS_NO_CATALOGUE_AT_TIME,
-                gapNotes = emptyList(),
+                gapNotes = extraGapNotes.distinct(),
             )
         }
 
@@ -364,7 +396,7 @@ internal object CatalogueLogic {
             }
         }
 
-        val distinctGaps = gapNotes.distinct()
+        val distinctGaps = (gapNotes + extraGapNotes).distinct()
         if (!sawNonGap) {
             return ReconstructionResult(
                 targetSeq = sortedSeqs.last(),
@@ -393,13 +425,10 @@ internal object CatalogueLogic {
         history: List<CatalogueEntryRecord>,
         atWallMs: Long,
     ): ReconstructionResult {
-        val latestSeqAtOrBefore = history
-            .groupBy { it.catalogueSeq }
-            .filterValues { batch -> batch.maxOf { it.effectiveWallMs } <= atWallMs }
-            .keys
-            .maxOrNull()
+        val bySeq = history.groupBy { it.catalogueSeq }
+        val eligibleBySeq = bySeq.filterValues { batch -> batch.maxOf { it.effectiveWallMs } <= atWallMs }
 
-        if (latestSeqAtOrBefore == null) {
+        if (eligibleBySeq.isEmpty()) {
             return ReconstructionResult(
                 targetSeq = null,
                 candidates = emptyList(),
@@ -408,7 +437,18 @@ internal object CatalogueLogic {
             )
         }
 
-        return reconstructAtSeqWithStatus(history, latestSeqAtOrBefore)
+        val targetSeq = eligibleBySeq.keys.max()
+        val hasExcludedOutOfOrderFuture = bySeq.keys.any { seq -> seq < targetSeq && seq !in eligibleBySeq }
+        val extraGapNotes = if (hasExcludedOutOfOrderFuture) {
+            listOf(GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED)
+        } else {
+            emptyList()
+        }
+
+        return reconstructFromEligible(
+            eligible = eligibleBySeq.values.flatten(),
+            extraGapNotes = extraGapNotes,
+        )
     }
 
     private fun normalizeEntry(raw: RawCatalogueEntry): NormalizedEntry {
@@ -496,9 +536,17 @@ internal object CatalogueLogic {
     )
 
     private fun parseGapSerial(note: String?): Long? {
-        if (note == null || !note.startsWith(GAP_PROFILE_READ_FAILED_PREFIX)) return null
-        val token = note.removePrefix(GAP_PROFILE_READ_FAILED_PREFIX)
-        return if (token == SERIAL_UNKNOWN_TOKEN) null else normalizeUserSerial(token.toLongOrNull())
+        if (note == null) return null
+        if (note.startsWith(GAP_PROFILE_READ_FAILED_PREFIX)) {
+            val token = note.removePrefix(GAP_PROFILE_READ_FAILED_PREFIX)
+            return if (token == SERIAL_UNKNOWN_TOKEN) null else normalizeUserSerial(token.toLongOrNull())
+        }
+        if (note.startsWith(GAP_ENTRIES_UNREADABLE_PREFIX)) {
+            val token = note.removePrefix(GAP_ENTRIES_UNREADABLE_PREFIX).split(':', limit = 2).getOrNull(1)
+                ?: return null
+            return if (token == SERIAL_UNKNOWN_TOKEN) null else normalizeUserSerial(token.toLongOrNull())
+        }
+        return null
     }
 
     private fun changeTypeSortRank(changeType: String): Int = when (changeType) {
