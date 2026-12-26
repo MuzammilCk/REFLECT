@@ -2,10 +2,9 @@ package com.reflect.launcher
 
 /**
  * Pure Kotlin (zero Android imports) import windowing, session reconciliation,
- * entry-bounded catalogue linking, and context-update planning for Build 003.
+ * entry-bounded catalogue linking, and context-update planning.
  */
 internal object CollectorCoordinatorLogic {
-    const val DEFAULT_MAX_WINDOW_MS: Long = 24L * 60L * 60L * 1000L
     const val DEFAULT_OVERLAP_MS: Long = 60L * 60L * 1000L
     const val GAP_UNVERIFIED_EXCLUSIONS: String = UsageImportLogic.CTX_UNVERIFIED_EXCLUSIONS
 
@@ -34,42 +33,31 @@ internal object CollectorCoordinatorLogic {
         val gapFlagToMerge: String?
     )
 
-    /**
-     * Computes the next usage-event query window.
-     *
-     * - [ImportMode.INCREMENTAL]: starts at `max(lastCompletedEndWallMs, nowWallMs - maxWindowMs)`
-     *   (or `nowWallMs - maxWindowMs` on first import). Only `status = 'success'` imports feed
-     *   [lastCompletedEndWallMs] (V04); gaps > `maxWindowMs` stay honest as `unqueriedGap` (V10).
-     *   If `lastCompletedEndWallMs > nowWallMs` (backward wall-clock jump), `startWallMs` stays
-     *   above `endWallMs` so `UsageImporter` fails loudly as `invalidRange` instead of clamping.
-     * - [ImportMode.OVERLAP_1H]: starts at `nowWallMs - overlapMs` while preserving
-     *   `previousQueryEndWallMs = lastCompletedEndWallMs` for explicit deduplication checks (V10).
-     */
+    // A first query asks for all history still retained by Android. A later query
+    // resumes at the first uncovered millisecond, including after long absences.
     fun computeNextImportWindow(
         lastCompletedEndWallMs: Long?,
         nowWallMs: Long,
-        mode: ImportMode,
-        maxWindowMs: Long = DEFAULT_MAX_WINDOW_MS,
-        overlapMs: Long = DEFAULT_OVERLAP_MS
+        mode: ImportMode
     ): ImportWindow {
-        require(maxWindowMs > 0L) { "maxWindowMs must be positive: $maxWindowMs" }
-        require(overlapMs > 0L) { "overlapMs must be positive: $overlapMs" }
-        val startWallMs = when (mode) {
-            ImportMode.INCREMENTAL -> {
-                val cappedStart = nowWallMs - maxWindowMs
-                if (lastCompletedEndWallMs != null) {
-                    maxOf(lastCompletedEndWallMs, cappedStart)
-                } else {
-                    cappedStart
-                }
-            }
-            ImportMode.OVERLAP_1H -> nowWallMs - overlapMs
+        val start = when (mode) {
+            ImportMode.INCREMENTAL -> lastCompletedEndWallMs ?: 0L
+            ImportMode.OVERLAP_1H -> (nowWallMs - DEFAULT_OVERLAP_MS).coerceAtLeast(0L)
         }
-        return ImportWindow(
-            startWallMs = startWallMs,
-            endWallMs = nowWallMs,
-            previousQueryEndWallMs = lastCompletedEndWallMs
-        )
+        return ImportWindow(start, nowWallMs, lastCompletedEndWallMs)
+    }
+
+    // Android query end is exclusive. Neither a disconnected successful retry
+    // nor a partial batch proves that nothing else resumed in between.
+    fun mergeCoverage(successes: List<LongRange>): List<LongRange> {
+        val merged = mutableListOf<LongRange>()
+        for (range in successes.sortedBy { it.first }) {
+            if (range.isEmpty()) continue
+            val last = merged.lastOrNull()
+            if (last == null || range.first > last.last + 1) merged.add(range)
+            else if (range.last > last.last) merged[merged.lastIndex] = last.first..range.last
+        }
+        return merged
     }
 
     /**
@@ -84,7 +72,7 @@ internal object CollectorCoordinatorLogic {
     }
 
     /**
-     * Resolves previous-app context from unfiltered [allEvents] (preserving backward clock-jump
+     * Resolves previous-app context from all candidates at the latest time (preserving clock-jump
      * evidence — V05) and entry-bounded `catalogue_seq` from [catalogueHistory] (excluding
      * future and out-of-order future batches — V02/V07).
      */
@@ -95,18 +83,26 @@ internal object CollectorCoordinatorLogic {
         clockJumpWindows: List<LongRange>,
         allEvents: List<UsageImportLogic.UsageEventRecord>,
         usageAccessGranted: Boolean,
-        importAvailable: Boolean,
+        coverage: List<LongRange>,
         policy: UsageImportLogic.ExclusionPolicy = UsageImportLogic.ExclusionPolicy(),
         catalogueHistory: List<CatalogueEntryRecord>
     ): ResolvedSessionContext {
-        val context = UsageImportLogic.resolvePreviousAppContext(
+        val interval = coverage.firstOrNull { entryWallMs in it }
+        val candidate = UsageImportLogic.resolvePreviousAppContext(
             events = allEvents,
             homeEntryWallMs = entryWallMs,
             usageAccessGranted = usageAccessGranted,
             exclusionPolicy = policy,
-            importAvailable = importAvailable,
+            importAvailable = interval != null,
             clockJumpDetected = clockJumpWindows.any { entryWallMs in it }
         )
+        val previous = candidate.prevAppEventWallMs
+        val context = if (candidate.contextStatus == UsageImportLogic.CTX_RESOLVED &&
+            (previous == null || interval == null || previous !in interval)
+        ) {
+            UsageImportLogic.resolvePreviousAppContext(emptyList(), entryWallMs,
+                usageAccessGranted, policy, importAvailable = false)
+        } else candidate
         val catalogue = CatalogueLogic.reconstructForEntry(
             catalogueHistory, entryWallMs, entryElapsedRealtimeMs, entryBootCount
         )

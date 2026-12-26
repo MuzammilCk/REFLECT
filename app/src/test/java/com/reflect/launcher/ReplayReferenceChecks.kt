@@ -89,12 +89,14 @@ internal fun checkIllustrativeScores(marks: List<Mark>, visits: List<Long>, requ
     check(marks.all { it.ranks.keys == Rule.entries.toSet() })
     val days = visits.distinct().associateWith { day -> marks.filter { it.day == day } }
     check(days.mapValues { it.value.size } == mapOf(0L to 3, 1L to 1, 2L to 0))
+    // At visit 5, F has been selected. The renamed AA and newly added Able
+    // precede Alpha in the remaining tie, putting Alpha fourth for all rules.
     for (rule in Rule.entries) {
         val ranks = marks.map { it.ranks.getValue(rule) }
         val (expectedRanks, expectedRates) = when (rule) {
-            Rule.B0, Rule.B1, Rule.B2 -> listOf(6, 2, 4, 1) to Rates(Share(1,4), Share(1,2), Share(3,4), Share(23,48))
-            Rule.B3, Rule.M1 -> listOf(6, 2, 2, 4) to Rates(Share(0), Share(1,2), Share(3,4), Share(17,48))
-            Rule.M2 -> listOf(6, 2, 4, 3) to Rates(Share(0), Share(1,2), Share(3,4), Share(5,16))
+            Rule.B0, Rule.B1, Rule.B2 -> listOf(6, 4, 4, 1) to Rates(Share(1,4), Share(1,4), Share(3,4), Share(5,12))
+            Rule.B3, Rule.M1 -> listOf(6, 4, 2, 4) to Rates(Share(0), Share(1,4), Share(3,4), Share(7,24))
+            Rule.M2 -> listOf(6, 4, 4, 3) to Rates(Share(0), Share(1,4), Share(3,4), Share(1,4))
         }
         check(ranks == expectedRanks) { "$rule ranks $ranks" }
         check(rates(ranks) == expectedRates)

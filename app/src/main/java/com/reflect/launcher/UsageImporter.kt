@@ -166,8 +166,15 @@ internal object UsageImporter {
 
             val reusableEvent = UsageEvents.Event()
             while (usageEvents.hasNextEvent()) {
-                usageEvents.getNextEvent(reusableEvent)
-                val pkg = reusableEvent.packageName ?: continue
+                if (!usageEvents.getNextEvent(reusableEvent)) {
+                    interruptedFailureCategory = UsageImportLogic.FAILURE_QUERY_FAILED
+                    break
+                }
+                val pkg = reusableEvent.packageName
+                if (pkg.isNullOrBlank()) {
+                    interruptedFailureCategory = UsageImportLogic.FAILURE_QUERY_FAILED
+                    continue
+                }
                 rawEvents.add(
                     UsageImportLogic.RawUsageEvent(
                         eventWallMs = reusableEvent.timeStamp,

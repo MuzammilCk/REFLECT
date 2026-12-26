@@ -55,7 +55,7 @@ internal fun checkCollectorPersistence(store: CollectorStore) {
     )
     val denied = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
         base.entryWallMs, base.entryElapsedRealtimeMs, base.bootCount, store.queryClockJumpWindows(),
-        emptyList(), usageAccessGranted = false, importAvailable = store.hasSuccessfulOrPartialImport(),
+        emptyList(), usageAccessGranted = false, coverage = store.completedCoverage(),
         catalogueHistory = store.queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
     )
     val home = checkNotNull(CollectorCoordinatorLogic.computeSessionContextUpdate(base, denied))
@@ -72,7 +72,7 @@ internal fun checkCollectorPersistence(store: CollectorStore) {
 
     check(persist(batch(2, true)) == UsageImportCounts(1, 1, 0))
     check(store.queryLastCompletedImportEnd() == null && store.hasSuccessfulOrPartialImport())
-    check(store.querySessionsForContextReconciliation(100).single().contextStatus == "noPriorRealApp")
+    check(store.querySessionsForContextReconciliation(100).single().contextStatus == "pendingImport")
 
     // Deliberately stale links must be cleared when entry clocks cannot be compared.
     check(store.enqueueSessionEntry(home.copy(sessionId = "synthetic:2", sessionSeq = 2, bootCount = null)))

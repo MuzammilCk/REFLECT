@@ -684,7 +684,7 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
     requireCheck(launchCsv.contains(",targetNotFound,")) { "Failed launch category must export verbatim" }
 
     val sessionCsv = texts.getValue(CollectorSchema.CSV_HOME_SESSIONS)
-    requireCheck(sessionCsv.contains("run-B:1,run-B,1,31000,3100,,,,unverifiedExclusions,Asia/Kolkata")) {
+    requireCheck(sessionCsv.contains("run-B:1,run-B,1,31000,3100,,,,\"unverifiedExclusions,catalogueTimeUncertain\",Asia/Kolkata")) {
         "Open session row must serialize nullable exit fields as empty unquoted fields"
     }
 
@@ -946,7 +946,9 @@ fun runCollectorIntegrationChecks(): Int {
     val enrichedSessions = baseSessions.map { session ->
         val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
             session.entryWallMs, session.entryElapsedRealtimeMs, session.bootCount, windows,
-            events, usageAccessGranted = true, importAvailable = true, catalogueHistory = history
+            events, usageAccessGranted = true, coverage = CollectorCoordinatorLogic.mergeCoverage(
+                usage.importLogs.filter { it.status == "success" }.map { it.queryStartWallMs until it.queryEndWallMs }
+            ), catalogueHistory = history
         )
         checkNotNull(CollectorCoordinatorLogic.computeSessionContextUpdate(session, resolved))
     }
@@ -999,7 +1001,9 @@ internal fun checkRecomputedExport(texts: Map<String, String>, usageAccessGrante
     for (r in sessions) {
         val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
             r[3].toLong(), r[4].toLong(), r[11].toIntOrNull(), windows, events,
-            usageAccessGranted = usageAccessGranted, importAvailable = logs.isNotEmpty(), catalogueHistory = history
+            usageAccessGranted = usageAccessGranted, coverage = CollectorCoordinatorLogic.mergeCoverage(
+                logs.filter { it[8] == "success" }.map { it[1].toLong() until it[2].toLong() }
+            ), catalogueHistory = history
         )
         val ctx = resolved.context
         val expected = listOf(

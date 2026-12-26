@@ -81,6 +81,7 @@ internal class LauncherLoad {
 internal class LauncherScreen(
     private val activity: Activity,
     private val onSelection: (ComponentName, UserHandle) -> Unit,
+    private val onOpenTools: () -> Unit = {},
     private val onOpenUsageAccessSettings: () -> Unit = {},
     private val onImportUsage: () -> Unit = {},
     private val onImportUsageOverlap1h: () -> Unit = {},
@@ -114,6 +115,27 @@ internal class LauncherScreen(
     private var pending: LauncherLoad? = null
     private var current: LauncherLoad? = null
     private var closed = false
+
+    private lateinit var scroll: ScrollView
+    private lateinit var tools: LinearLayout
+    private lateinit var apps: LinearLayout
+    private lateinit var toggle: Button
+
+    // Invoked only by a confirmed Home entry. Refresh and focus changes do not
+    // move the list underneath a user who is still in the same visit.
+    fun startVisit() {
+        if (closed || !contentInstalled) return
+        closeTools()
+        scroll.scrollTo(0, 0)
+    }
+
+    fun closeTools() {
+        if (closed || !contentInstalled || tools.visibility == View.GONE) return
+        tools.visibility = View.GONE
+        apps.visibility = View.VISIBLE
+        toggle.text = "Tools"
+        scroll.scrollTo(0, 0)
+    }
 
     private var contentInstalled = false
     private var statusView: TextView? = null
@@ -396,24 +418,42 @@ internal class LauncherScreen(
 
     private fun buildContentView(): View {
         val spacing = (24 * activity.resources.displayMetrics.density).toInt()
-        val panel = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(spacing, spacing, spacing, spacing)
+        val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        toggle = Button(activity).apply {
+            text = "Tools"
+            isAllCaps = false
+            setOnClickListener {
+                if (tools.visibility == View.VISIBLE) {
+                    closeTools()
+                } else {
+                    apps.visibility = View.GONE
+                    tools.visibility = View.VISIBLE
+                    text = "Back to apps"
+                    scroll.scrollTo(0, 0)
+                    onOpenTools()
+                }
+            }
         }
-
-        panel.addView(TextView(activity).apply {
-            text = "REFLECT"
-            textSize = 26f
-            isAccessibilityHeading = true
-        })
-        panel.addView(TextView(activity).apply {
+        root.addView(toggle)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(spacing, 0, spacing, spacing)
+        }
+        tools = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        apps = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(tools)
+        content.addView(apps)
+        tools.addView(TextView(activity).apply {
             text = "Supervised testing only. Restore your stock launcher as the default Home app after each test."
             textSize = 17f
             setPadding(0, spacing / 2, 0, spacing / 2)
         })
 
         fun addRecoveryButton(label: String, onClick: () -> Unit) {
-            panel.addView(Button(activity).apply {
+            tools.addView(Button(activity).apply {
                 text = label
                 isAllCaps = false
                 setSingleLine(false)
@@ -437,13 +477,13 @@ internal class LauncherScreen(
             }
         }
 
-        panel.addView(TextView(activity).apply {
+        tools.addView(TextView(activity).apply {
             text = "In Settings, search for “Home app” or “Default apps”. If Settings won’t open, use the verified ADB recovery route on your laptop."
             textSize = 15f
             setPadding(0, spacing / 2, 0, 0)
         })
-        panel.addView(TextView(activity).apply {
-            text = "Android 11+: the manifest <queries> entry declares MAIN + LAUNCHER app discovery without QUERY_ALL_PACKAGES. Only optional, user-granted Usage access is declared, for the Build 003 usage importer."
+        tools.addView(TextView(activity).apply {
+            text = "Usage access is optional. When granted, REFLECT imports usage on each new Home visit. The first import reads available history. Data stays on this phone until you export it."
             textSize = 15f
             setPadding(0, spacing / 2, 0, 0)
         })
@@ -461,7 +501,7 @@ internal class LauncherScreen(
             setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)
         }
         collectorStatusView = collectorStatus
-        panel.addView(collectorStatus)
+        tools.addView(collectorStatus)
 
         val status = TextView(activity).apply {
             text = "Loading apps…"
@@ -470,7 +510,7 @@ internal class LauncherScreen(
             setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)
         }
         statusView = status
-        panel.addView(status)
+        apps.addView(status)
 
         val limits = TextView(activity).apply {
             textSize = 15f
@@ -478,22 +518,26 @@ internal class LauncherScreen(
             setPadding(0, 0, 0, spacing / 2)
         }
         limitationsView = limits
-        panel.addView(limits)
+        apps.addView(limits)
 
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
         }
         listContainer = list
-        panel.addView(list)
+        apps.addView(list)
 
-        return ScrollView(activity).apply {
+        scroll = ScrollView(activity).apply {
             isFillViewport = true
+            isSaveEnabled = false
+            addView(content)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        return root.apply {
             setOnApplyWindowInsetsListener { view, insets ->
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
             }
-            addView(panel)
         }
     }
 

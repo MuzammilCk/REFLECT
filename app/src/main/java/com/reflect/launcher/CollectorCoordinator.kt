@@ -95,10 +95,6 @@ internal class CollectorCoordinator private constructor(context: Context) {
         submit { refreshDeviceCaches() }
     }
 
-    fun attachProbe(probe: ProbeLog) {
-        probe.onBoundaryEvent = { event -> onBoundaryEvent(event) }
-    }
-
     // Non-blocking background-cached reads for UI-thread callers (V09).
     fun cachedBootCount(): Int? = cachedBootCountValue
 
@@ -107,7 +103,10 @@ internal class CollectorCoordinator private constructor(context: Context) {
     // Main-thread entry point from ProbeLog; only enqueues, never touches disk.
     fun onBoundaryEvent(event: SessionBoundaryEvent) {
         when (event) {
-            is SessionBoundaryEvent.Entry -> submit { persistEntry(event) }
+            is SessionBoundaryEvent.Entry -> {
+                submit { persistEntry(event) }
+                performImport(CollectorCoordinatorLogic.ImportMode.INCREMENTAL)
+            }
             is SessionBoundaryEvent.Exit -> submit { persistExit(event) }
             is SessionBoundaryEvent.Gap -> submit { persistGap(event) }
         }
@@ -145,24 +144,13 @@ internal class CollectorCoordinator private constructor(context: Context) {
         } catch (_: RuntimeException) {
             emptyList()
         }
-        fun resolve(available: Boolean) = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
-            entryWallMs = event.wallMs,
-            entryElapsedRealtimeMs = event.elapsedRealtimeMs,
-            entryBootCount = event.bootCount,
-            clockJumpWindows = if (available) store.queryClockJumpWindows() else emptyList(),
-            allEvents = if (available) {
-                store.queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord)
-            } else emptyList(),
-            usageAccessGranted = usageAccessGranted,
-            importAvailable = available,
-            catalogueHistory = catalogue
+        // A previous import alone cannot establish coverage of this new visit.
+        // Persist the entry before querying Android, even if access is denied.
+        val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+            event.wallMs, event.elapsedRealtimeMs, event.bootCount,
+            clockJumpWindows = emptyList(), allEvents = emptyList(),
+            usageAccessGranted = usageAccessGranted, coverage = emptyList(), catalogueHistory = catalogue
         )
-        val resolved = try {
-            resolve(store.hasSuccessfulOrPartialImport())
-        } catch (_: RuntimeException) {
-            // Never report resolved context when import or clock evidence could not be read.
-            resolve(false)
-        }
         val row = HomeSessionRow(
             sessionId = event.sessionKey,
             processRunId = event.processRunId,
@@ -257,7 +245,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
 
     private fun performImport(
         mode: CollectorCoordinatorLogic.ImportMode,
-        onDone: (CollectorStatusSnapshot) -> Unit
+        onDone: ((CollectorStatusSnapshot) -> Unit)? = null
     ) {
         submit {
             val nowWallMs = System.currentTimeMillis()
@@ -265,7 +253,9 @@ internal class CollectorCoordinator private constructor(context: Context) {
                 // Strictly 'success'-only watermark; partial/failed/denied never advance it (V04).
                 store.queryLastCompletedImportEnd()
             } catch (_: RuntimeException) {
-                null
+                lastImportStatus = "cursorReadFailed"
+                if (onDone != null) deliverStatus(onDone)
+                return@submit
             }
             val window = CollectorCoordinatorLogic.computeNextImportWindow(
                 lastCompletedEndWallMs = previousEnd,
@@ -315,7 +305,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
                     lastImportStatus = "persistFailed"
                 }
             }
-            deliverStatus(onDone)
+            if (onDone != null) deliverStatus(onDone)
         }
     }
 

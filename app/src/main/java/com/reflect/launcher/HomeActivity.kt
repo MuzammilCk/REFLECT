@@ -19,7 +19,10 @@ class HomeActivity : Activity() {
             activity = this,
             bootCountProvider = { coordinator.cachedBootCount() }
         )
-        coordinator.attachProbe(probe)
+        probe.onBoundaryEvent = { boundary ->
+            coordinator.onBoundaryEvent(boundary)
+            if (boundary is SessionBoundaryEvent.Entry) screen.startVisit()
+        }
         probe.record("onCreate")
         probe.register()
         val launcher = AppLaunch(
@@ -33,6 +36,9 @@ class HomeActivity : Activity() {
             activity = this,
             onSelection = { component, user ->
                 launcher.select(component, user, probe.currentSessionId, probe.currentSessionKey)
+            },
+            onOpenTools = {
+                coordinator.refreshStatus { screen.updateCollectorStatus(formatCollectorStatus(it)) }
             },
             onOpenUsageAccessSettings = { openUsageAccessSettings() },
             onImportUsage = { importUsageNow() },
@@ -160,9 +166,9 @@ class HomeActivity : Activity() {
         }
     }
 
-    // Keep both recovery controls available at the root of Home.
+    // Back closes tools and always leaves Home accessible.
     @Deprecated("Home consumes Back")
-    override fun onBackPressed() = Unit
+    override fun onBackPressed() = screen.closeTools()
 
     private companion object {
         const val REQUEST_EXPORT_TREE = 4103

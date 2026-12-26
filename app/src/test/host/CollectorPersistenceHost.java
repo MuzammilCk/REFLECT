@@ -10,6 +10,9 @@ public class CollectorPersistenceHost {
         try (var store = new CollectorStore(new Context(), null)) {
             PersistenceRecoveryChecksKt.checkPersistedOrdering(store);
         }
+        try (var store = new CollectorStore(new Context(), null)) {
+            PersistenceRecoveryChecksKt.checkCoverageAndRollback(store);
+        }
         try (var temp = new TemporaryContext()) {
             try (var store = new CollectorStore(temp, null)) {
                 PersistenceRecoveryChecksKt.checkInterruptedReconciliation(store);

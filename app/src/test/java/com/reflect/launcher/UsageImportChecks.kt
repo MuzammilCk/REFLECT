@@ -450,7 +450,7 @@ private fun checkRetryAfterPartialClockJump() {
     fun context(at: Long) = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
         entryWallMs = at, entryElapsedRealtimeMs = 200, entryBootCount = 1,
         clockJumpWindows = windows, allEvents = persisted, usageAccessGranted = true,
-        importAvailable = true, catalogueHistory = emptyList()
+        coverage = listOf(100L until 400), catalogueHistory = emptyList()
     ).context
     for (at in listOf(150L, 200L, 299L)) {
         val ctx = context(at)

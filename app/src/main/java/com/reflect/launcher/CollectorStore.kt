@@ -184,6 +184,24 @@ internal class CollectorStore(
             if (row.sessionId != null) {
                 mergeSessionGap(db, row.sessionId, row.reason)
             } else if (row.reason == SessionGapCodes.PROCESS_START) {
+                // Build 003 could leave resolved rows beyond its most recent import.
+                // Do this before a new query can bridge or obscure a historical gap.
+                val covered = completedCoverage()
+                val uncovered = mutableListOf<String>()
+                db.rawQuery(
+                    "SELECT session_id, entry_wall_ms, prev_app_event_wall_ms FROM ${CollectorSchema.TABLE_HOME_SESSIONS} " +
+                        "WHERE context_status = 'resolved'", null
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val entry = cursor.getLong(1)
+                        if (cursor.isNull(2) || cursor.getLong(2) > entry ||
+                            covered.none { entry in it && cursor.getLong(2) in it }
+                        ) uncovered.add(cursor.getString(0))
+                    }
+                }
+                for (sessionId in uncovered) {
+                    db.update(CollectorSchema.TABLE_HOME_SESSIONS, pendingContext(), "session_id = ?", arrayOf(sessionId))
+                }
                 val open = mutableListOf<String>()
                 db.rawQuery(
                     "SELECT session_id FROM ${CollectorSchema.TABLE_HOME_SESSIONS} " +
@@ -287,18 +305,20 @@ internal class CollectorStore(
         }
     }
 
+    private fun pendingContext() = ContentValues().apply {
+        put("context_status", UsageImportLogic.CTX_PENDING_IMPORT)
+        putNull("prev_app_id")
+        putNull("prev_app_package")
+        putNull("prev_app_class")
+        putNull("prev_app_event_wall_ms")
+        putNull("prev_app_age_ms")
+    }
+
     // The success cursor can advance past an entry before reconciliation runs.
     // Make potentially stale rows retriable in the SAME transaction as the new
     // evidence. Even an immediate export then shows pending, never a stale app.
     private fun invalidateStaleContexts(db: SQLiteDatabase, first: Long, last: Long, notes: String?) {
-        val pending = ContentValues().apply {
-            put("context_status", UsageImportLogic.CTX_PENDING_IMPORT)
-            putNull("prev_app_id")
-            putNull("prev_app_package")
-            putNull("prev_app_class")
-            putNull("prev_app_event_wall_ms")
-            putNull("prev_app_age_ms")
-        }
+        val pending = pendingContext()
         val eligible = "context_status IN ('resolved','clockJump','ambiguousUsageOrder','noPriorRealApp')"
         if (first <= last) {
             db.update(CollectorSchema.TABLE_HOME_SESSIONS, pending,
@@ -355,18 +375,37 @@ internal class CollectorStore(
         return windows
     }
 
-    /** Called on the collector executor after committing a manual import. */
+    // Only materialize the winning timestamp and ties for each entry. The original
+    // stream's backwards steps are recorded before deduplication in import_log.
+    private fun latestResumes(at: Long, policy: UsageImportLogic.ExclusionPolicy): List<UsageImportLogic.UsageEventRecord> {
+        val rows = mutableListOf<UsageImportLogic.UsageEventRecord>()
+        dbForRead.query(
+            CollectorSchema.TABLE_USAGE_EVENTS, CollectorSchema.USAGE_EVENTS_COLUMNS.toTypedArray(),
+            "event_wall_ms <= ? AND event_type = ?", arrayOf(at.toString(), UsageImportLogic.EVENT_ACTIVITY_RESUMED.toString()),
+            null, null, "event_wall_ms DESC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val row = readUsageEventRow(cursor)
+                if (rows.isNotEmpty() && row.eventWallMs != rows.first().eventWallMs) break
+                if (row.packageName.isNotBlank() && !policy.isExcluded(row.packageName, row.className)) {
+                    rows.add(CollectorCoordinatorLogic.toUsageEventRecord(row))
+                }
+            }
+        }
+        return rows
+    }
+
+    /** Called on the collector executor after committing an import. */
     fun reconcileSessionsAfterImport(batch: ImportLogRow, usageAccessGranted: Boolean): Int {
         if (batch.status != UsageImportLogic.STATUS_SUCCESS && batch.status != UsageImportLogic.STATUS_PARTIAL) {
             return 0
         }
         check(flush()) { "Pending collector writes" }
-        val events = queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord)
         val windows = queryClockJumpWindows()
         val catalogue = queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
         val earliestCrossing = UsageImportLogic.clockJumpWindows(batch.gapNotes).minOfOrNull { it.first }
         val start = minOf(batch.queryStartWallMs, earliestCrossing ?: batch.queryStartWallMs)
-        val available = hasSuccessfulOrPartialImport()
+        val coverage = completedCoverage()
         val policy = UsageImportLogic.ExclusionPolicy()
         var count = 0
         for (session in querySessionsForContextReconciliation(start)) {
@@ -376,9 +415,9 @@ internal class CollectorStore(
                 entryElapsedRealtimeMs = session.entryElapsedRealtimeMs,
                 entryBootCount = session.bootCount,
                 clockJumpWindows = windows,
-                allEvents = events,
+                allEvents = latestResumes(session.entryWallMs, policy),
                 usageAccessGranted = usageAccessGranted,
-                importAvailable = available,
+                coverage = coverage,
                 policy = policy,
                 catalogueHistory = catalogue
             )
@@ -505,21 +544,20 @@ internal class CollectorStore(
         return result
     }
 
-    /**
-     * Highest `query_end_wall_ms` from strictly completed (`status = 'success'`) imports.
-     * Excludes `'partial'`, `'failed'`, `'permissionDenied'`, and non-positive end timestamps.
-     */
-    fun queryLastCompletedImportEnd(): Long? {
-        val db = dbForRead
-        db.rawQuery(
-            "SELECT MAX(query_end_wall_ms) FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
-                "WHERE status = 'success' AND query_end_wall_ms > 0",
+    fun completedCoverage(): List<LongRange> {
+        val ranges = mutableListOf<LongRange>()
+        dbForRead.rawQuery(
+            "SELECT query_start_wall_ms, query_end_wall_ms FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                "WHERE status = 'success' AND query_start_wall_ms >= 0 AND query_end_wall_ms > query_start_wall_ms",
             null
         ).use { cursor ->
-            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
-            return cursor.getLong(0).takeIf { it > 0L }
+            while (cursor.moveToNext()) ranges.add(cursor.getLong(0) until cursor.getLong(1))
         }
+        return CollectorCoordinatorLogic.mergeCoverage(ranges)
     }
+
+    // Stop at the first hole. A later manual one-hour query cannot skip a pending retry.
+    fun queryLastCompletedImportEnd(): Long? = completedCoverage().firstOrNull()?.last?.plus(1)
 
     /**
      * Returns `true` if at least one `'success'` or `'partial'` import batch exists.

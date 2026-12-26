@@ -1,8 +1,6 @@
 package com.reflect.launcher
 
 import java.io.StringWriter
-import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.thread
 
 private fun session(run: String, seq: Long, at: Long) = HomeSessionRow(
     "$run:$seq", run, seq, at, at, timezoneId = "UTC", utcOffsetMs = 0,
@@ -30,7 +28,7 @@ private fun CollectorStore.entry(row: HomeSessionRow): HomeSessionRow {
     val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
         row.entryWallMs, row.entryElapsedRealtimeMs, row.bootCount, queryClockJumpWindows(),
         queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord),
-        usageAccessGranted = true, importAvailable = hasSuccessfulOrPartialImport(),
+        usageAccessGranted = true, coverage = completedCoverage(),
         catalogueHistory = queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
     )
     return checkNotNull(CollectorCoordinatorLogic.computeSessionContextUpdate(row, resolved))
@@ -58,7 +56,8 @@ internal fun checkInterruptedReconciliation(store: CollectorStore) {
     check(store.commit(first) == UsageImportCounts(1, 1, 0))
     for ((i, time) in listOf(110L, 200L, 210L).withIndex()) {
         val row = store.entry(session("a", i + 1L, time))
-        check(row.contextStatus == "resolved" && row.prevAppPackage == "A")
+        if (time < 120) check(row.contextStatus == "resolved" && row.prevAppPackage == "A")
+        else check(row.contextStatus == "pendingImport" && row.prevAppPackage == null)
         check(store.enqueueSessionEntry(row))
     }
     check(store.enqueueSessionExit("a:1", 115, 115, "stopped", 1))
@@ -111,7 +110,7 @@ internal fun checkPersistedOrdering(store: CollectorStore) {
     val partial = batch("x", 2, 50, 220, event(100, "A"), event(150, "B"), status = "partial")
     check(store.commit(partial) == UsageImportCounts(2, 2, 0))
     val row = store.entry(session("x", 1, 200))
-    check(row.prevAppPackage == "B" && row.prevAppClass == null)
+    check(row.contextStatus == "pendingImport" && row.prevAppPackage == null)
     check(store.enqueueSessionEntry(row))
     val retry = batch("x", 10, 50, 250, event(150, "C"), event(150, "B"), event(230, "future"))
     check(store.commit(retry) == UsageImportCounts(3, 2, 1))
@@ -128,4 +127,42 @@ internal fun checkPersistedOrdering(store: CollectorStore) {
         "ambiguousUsageOrder" in it[8] && it.subList(12, 17).all(String::isEmpty) })
     check(parseRfc4180Rows(files.getValue("usage_events.csv")).drop(1).all { it[4].isEmpty() })
     checkRecomputedExport(files)
+}
+
+internal fun checkCoverageAndRollback(store: CollectorStore) {
+    val a = batch("t", 1, 0, 120, event(100, "A"))
+    store.commit(a)
+    val old = store.entry(session("t", 1, 110))
+    check(old.contextStatus == "resolved")
+    store.insertSessionEntry(old)
+    // A late resume is written before the duplicate import ID fails. Roll both data
+    // and the in-transaction invalidation back, leaving the previous context intact.
+    val bad = batch("t", 1, 0, 120, event(105, "phantom"))
+    check(runCatching { store.commit(bad) }.isFailure)
+    check(store.queryAllUsageEventsForContext().single().packageName == "A")
+    check(store.querySessionsForContextReconciliation(0).single().contextStatus == "resolved")
+    val pending = store.entry(session("t", 2, 250))
+    check(pending.contextStatus == "pendingImport" && pending.prevAppId == null)
+    // Simulate the legacy stale state on upgrade. A new process must clear it
+    // before a successful query can mask why the old row was untrustworthy.
+    store.insertSessionEntry(pending.copy(contextStatus = "resolved", prevAppPackage = "A",
+        prevAppId = "A/", prevAppEventWallMs = 100, prevAppAgeMs = 150))
+    store.insertSessionGap(gap("next"))
+    check(store.querySessionsForContextReconciliation().single().prevAppPackage == null)
+    val overlap = batch("t", 2, 200, 300)
+    store.commit(overlap)
+    store.reconcileSessionsAfterImport(overlap.log, true)
+    check(store.queryLastCompletedImportEnd() == 120L)
+    check(store.querySessionsForContextReconciliation().single().contextStatus == "pendingImport")
+    val partial = batch("t", 3, 120, 310, event(130, "B"), status = "partial")
+    store.commit(partial)
+    store.reconcileSessionsAfterImport(partial.log, true)
+    check(store.querySessionsForContextReconciliation().single().prevAppId == null)
+    val full = batch("t", 4, 120, 320, event(130, "B"))
+    store.commit(full)
+    store.reconcileSessionsAfterImport(full.log, true)
+    check(store.queryLastCompletedImportEnd() == 320L)
+    check(store.querySessionsForContextReconciliation(0).last().prevAppPackage == "B")
+    checkRecomputedExport(store.export())
+    check(runCatching { store.export { _, body -> body.dropLast(4) } }.exceptionOrNull() is ExportParityException)
 }

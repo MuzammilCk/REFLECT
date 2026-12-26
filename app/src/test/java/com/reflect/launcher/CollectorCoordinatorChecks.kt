@@ -104,7 +104,17 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
             usageRow("imp:run-1:1", 0, 100L, "com.example.a", ".A")
         )
     )
-    // Home entry at 200 after Import A resolves stale A as 'resolved'.
+    // Historical A alone is insufficient. Require a continuous successful
+    // interval starting no later than A, covering the entry millisecond too.
+    fun context(vararg coverage: LongRange) = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        200, 200, 7, emptyList(), importA, true,
+        CollectorCoordinatorLogic.mergeCoverage(coverage.toList()), catalogueHistory = emptyList()
+    ).context
+    for (candidate in listOf(context(), context(0L until 200), context(0L until 140, 141L until 300))) {
+        check(candidate.contextStatus == "pendingImport" && candidate.prevAppPackage == null)
+    }
+    check(context(140L until 201, 100L until 140).contextStatus == "resolved")
+    // A previously covered estimate must still reconcile when a retry adds B.
     val initialResolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
         entryElapsedRealtimeMs = 200L,
         entryBootCount = 7,
@@ -112,7 +122,7 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
         entryWallMs = 200L,
         allEvents = importA,
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         catalogueHistory = emptyList(),
     )
     requireCheck(
@@ -160,7 +170,7 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
         entryWallMs = staleSession.entryWallMs,
         allEvents = allEventsAfterB,
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         catalogueHistory = emptyList(),
     )
     val update = CollectorCoordinatorLogic.computeSessionContextUpdate(staleSession, reconciledB)
@@ -207,7 +217,7 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
     }
 }
 
-private fun checkV04PartialDoesNotAdvanceWatermarkAnd24hCap() {
+private fun checkSuccessCursor() {
     val importLogs = listOf(
         ImportLogRow("imp:1", 0L, 100L, 101L, 1L, "UTC", 0, 1, UsageImportLogic.STATUS_SUCCESS, null, 2, 2, 0, null),
         ImportLogRow("imp:2", 100L, 200L, 201L, 2L, "UTC", 0, 1, UsageImportLogic.STATUS_PARTIAL, "partialRead", 1, 1, 0, "partial"),
@@ -233,7 +243,7 @@ private fun checkV04PartialDoesNotAdvanceWatermarkAnd24hCap() {
             incremental.previousQueryEndWallMs == 100L
     ) { "V04: next INCREMENTAL must retry from 100 (not partial 200), got $incremental" }
 
-    // First import defaults to [now - 24h, now] with null previousQueryEndWallMs.
+    // First import requests all retained history with null previousQueryEndWallMs.
     val firstNow = 500_000_000L
     val firstWindow = CollectorCoordinatorLogic.computeNextImportWindow(
         lastCompletedEndWallMs = null,
@@ -241,7 +251,7 @@ private fun checkV04PartialDoesNotAdvanceWatermarkAnd24hCap() {
         mode = CollectorCoordinatorLogic.ImportMode.INCREMENTAL,
     )
     requireCheck(
-        firstWindow.startWallMs == firstNow - CollectorCoordinatorLogic.DEFAULT_MAX_WINDOW_MS &&
+        firstWindow.startWallMs == 0L &&
             firstWindow.endWallMs == firstNow &&
             firstWindow.previousQueryEndWallMs == null
     ) { "First import window mismatch: $firstWindow" }
@@ -270,7 +280,7 @@ private fun checkV05UnfilteredClockJumpAroundHomeEntry() {
         entryWallMs = 200L,
         allEvents = unfilteredEvents,
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         catalogueHistory = emptyList(),
     )
     requireCheck(
@@ -311,7 +321,7 @@ private fun checkV07AndV02EntryBoundedCatalogueSeq() {
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         catalogueHistory = history,
     )
     requireCheck(resolved.catalogueSeq == 3L) {
@@ -339,7 +349,7 @@ private fun checkV07AndV02EntryBoundedCatalogueSeq() {
     }
 }
 
-private fun checkV10Overlap1hAnd24hCapUnqueriedGap() {
+private fun checkOverlapAndLongAbsence() {
     val nowWallMs = 200_000_000L
     val lastSuccessEnd = 10_000_000L
 
@@ -355,35 +365,27 @@ private fun checkV10Overlap1hAnd24hCapUnqueriedGap() {
             overlap.previousQueryEndWallMs == lastSuccessEnd
     ) { "V10: OVERLAP_1H window mismatch: $overlap" }
 
-    // >24h elapsed INCREMENTAL caps at 24h, leaving start > lastSuccessEnd -> honest unqueriedGap.
-    val capped = CollectorCoordinatorLogic.computeNextImportWindow(
-        lastCompletedEndWallMs = lastSuccessEnd,
-        nowWallMs = nowWallMs,
-        mode = CollectorCoordinatorLogic.ImportMode.INCREMENTAL,
+    val resumed = CollectorCoordinatorLogic.computeNextImportWindow(
+        lastSuccessEnd, nowWallMs, CollectorCoordinatorLogic.ImportMode.INCREMENTAL
     )
-    val expectedStart = nowWallMs - CollectorCoordinatorLogic.DEFAULT_MAX_WINDOW_MS
-    requireCheck(
-        capped.startWallMs == expectedStart &&
-            capped.startWallMs > lastSuccessEnd &&
-            capped.endWallMs == nowWallMs &&
-            capped.previousQueryEndWallMs == lastSuccessEnd
-    ) { "V10: >24h INCREMENTAL cap mismatch: $capped" }
-
+    check(resumed.startWallMs == lastSuccessEnd && resumed.endWallMs == nowWallMs)
+    check(resumed.endWallMs - resumed.startWallMs > 86_400_000L)
+    // A manual overlap alone would miss part of this interval.
     val batch = UsageImportLogic.buildImportBatch(
         processRunId = "run-1",
         batchSeq = 1L,
-        queryStartWallMs = capped.startWallMs,
-        queryEndWallMs = capped.endWallMs,
+        queryStartWallMs = overlap.startWallMs,
+        queryEndWallMs = overlap.endWallMs,
         attemptWallMs = nowWallMs + 10L,
         attemptElapsedRealtimeMs = 1_000L,
         timezoneId = "UTC",
         utcOffsetMs = 0,
         bootCount = 1L,
         rawEvents = emptyList(),
-        previousQueryEndWallMs = capped.previousQueryEndWallMs,
+        previousQueryEndWallMs = overlap.previousQueryEndWallMs,
     )
     requireCheck(batch.importLog.gapNotes?.contains("unqueriedGap:missingInterval") == true) {
-        "V10: capped >24h INCREMENTAL window must record unqueriedGap, got ${batch.importLog.gapNotes}"
+        "V10: disconnected overlap must record unqueriedGap, got ${batch.importLog.gapNotes}"
     }
 }
 
@@ -395,7 +397,7 @@ private fun checkUnverifiedExclusionsGapFlag() {
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         policy = UsageImportLogic.ExclusionPolicy(),
         catalogueHistory = listOf(catalogueRow(1, 100, "A", "A")),
     )
@@ -410,7 +412,7 @@ private fun checkUnverifiedExclusionsGapFlag() {
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
-        importAvailable = true,
+        coverage = listOf(0L until 300L),
         policy = UsageImportLogic.ExclusionPolicy(unverifiedExclusionTargets = emptyList()),
         catalogueHistory = listOf(catalogueRow(1, 100, "A", "A")),
     )
@@ -426,7 +428,7 @@ private fun checkRollbackAndUnknownCatalogueTime() {
         CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
             entryWallMs = 200, entryElapsedRealtimeMs = 200, entryBootCount = boot,
             clockJumpWindows = emptyList(), allEvents = emptyList(),
-            usageAccessGranted = true, importAvailable = true, catalogueHistory = rows
+            usageAccessGranted = true, coverage = listOf(0L until 300L), catalogueHistory = rows
         )
 
     val history = listOf(first, later)
@@ -453,10 +455,10 @@ private fun checkRollbackAndUnknownCatalogueTime() {
 
 fun runCollectorCoordinatorChecks(): Int {
     checkV01StaleResolvedAndPendingReconciliation()
-    checkV04PartialDoesNotAdvanceWatermarkAnd24hCap()
+    checkSuccessCursor()
     checkV05UnfilteredClockJumpAroundHomeEntry()
     checkV07AndV02EntryBoundedCatalogueSeq()
-    checkV10Overlap1hAnd24hCapUnqueriedGap()
+    checkOverlapAndLongAbsence()
     checkUnverifiedExclusionsGapFlag()
     checkRollbackAndUnknownCatalogueTime()
     return 7

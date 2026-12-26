@@ -279,7 +279,7 @@ private fun checkDuplicateLabelsAndMissingLabelAndUnknownSerial() {
     )
     requireCheck(dNoOp.rows.isEmpty() && dNoOp.catalogueSeq == null) { "Expected no-op after identical missing labels" }
 
-    // Gaining a real label later emits UPDATED with null gapNote.
+    // The first complete known-boot scan replaces the earlier unknown-boot set.
     val dLabelFound = CatalogueLogic.diffCatalogue(
         previousHistory = d1.rows,
         scan = scan(
@@ -299,14 +299,20 @@ private fun checkDuplicateLabelsAndMissingLabelAndUnknownSerial() {
             ),
         ),
     )
-    requireCheck(dLabelFound.rows.size == 1) { "Only renamed blank entry should emit (other profiles omitted, never removed)" }
-    requireCheck(
-        dLabelFound.rows[0].changeType == CatalogueLogic.CHANGE_UPDATED &&
-            dLabelFound.rows[0].historicalLabel == "Blank Now Named" &&
-            dLabelFound.rows[0].gapNote == null,
-    ) {
-        "Expected clean UPDATED row when label becomes available"
-    }
+    check(dLabelFound.rows.size == 5 && dLabelFound.rows.all {
+        it.changeType == CatalogueLogic.CHANGE_SNAPSHOT && it.userSerial == 0L &&
+            "completeSnapshot:5" in it.gapNote.orEmpty()
+    })
+    check(dLabelFound.rows.single { it.historicalLabel == "Blank Now Named" }.gapNote == "completeSnapshot:5")
+    // With a comparable baseline, regaining the label remains a single delta.
+    val comparable = d1.rows.filter { it.userSerial == 0L }.map { it.copy(bootCount = 7) }
+    val renamed = CatalogueLogic.diffCatalogue(comparable, scan(3_000L, 300L, listOf(
+        ProfileScanOutcome(0, dLabelFound.rows.map {
+            entry(it.packageName, it.className, it.historicalLabel, 0)
+        })
+    ))).rows.single()
+    check(renamed.changeType == CatalogueLogic.CHANGE_UPDATED &&
+        renamed.historicalLabel == "Blank Now Named" && renamed.gapNote == null)
 }
 
 private fun checkPartialProfileFailureAndUnavailableProfilesNeverRemoveApps() {

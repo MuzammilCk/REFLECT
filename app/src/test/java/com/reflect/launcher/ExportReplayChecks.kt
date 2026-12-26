@@ -236,3 +236,62 @@ private fun prior(home: Row, tables: Tables): String? {
     check(home["prev_app_event_wall_ms"] == (whenLast?.toString() ?: "") && home["prev_app_age_ms"] == age)
     return id.takeUnless { jump }
 }
+
+// Synthetic eligibility only. Keep all excluded visits visible in the accounting.
+private fun replay(tables: Tables, alternate: Boolean): List<Forecast> {
+    validate(tables)
+    val homes = tables.getValue(HOME).sortedBy { it.number("entry_elapsed_realtime_ms") }
+    val taps = tables.getValue(TAPS).associateBy { it["session_id"] }
+    val past = mutableListOf<Example>()
+    val marks = mutableListOf<Mark>()
+    val forecasts = mutableListOf<Forecast>()
+    val excluded = mutableListOf<String>()
+    for (home in homes) {
+        val at = home.number("entry_wall_ms")
+        val labels = candidates(home, tables.getValue(CATALOGUE))
+        val previous = prior(home, tables)
+        if (at == 200L) check(labels == initial && previous == "f/M")
+        if (at == 800L) check(labels[H] == "Hotel" && D !in labels && labels[B] == "AA")
+        val block = localBlock(at, home.number("utc_offset_ms"))
+        // Freeze all six forecasts before looking up a target.
+        val prediction = if (previous == null) emptyMap() else referenceAtEntry(labels, block, previous, past)
+        forecasts.add(prediction)
+        val tap = taps[home["session_id"]]
+        val target = tap?.getValue("app_id")
+        when {
+            tap == null -> excluded.add("no selection")
+            tap["launch_result"] == "failed" -> excluded.add("failed")
+            labels.isEmpty() -> excluded.add("unlinked")
+            target !in labels -> excluded.add("mismatch")
+            else -> {
+                val ranks = prediction.mapValues { (_, distribution) ->
+                    (distribution.keys.indexOf(target) + 1).also { check(it > 0) }
+                }
+                marks.add(Mark(at / DAY_MS, ranks, past.none { it.target == target }))
+                past.add(Example(block, checkNotNull(previous), checkNotNull(target)))
+            }
+        }
+    }
+    check(excluded == listOf("no selection", "failed", "mismatch", "no selection", "unlinked", "no selection"))
+    if (!alternate) checkIllustrativeScores(marks, homes.map { it.number("entry_wall_ms") / DAY_MS }, taps.size)
+    return forecasts
+}
+
+internal fun checkExportReplay(store: CollectorStore, changed: CollectorStore) {
+    val original = parse(generate(store, false))
+    val mutated = parse(generate(changed, true))
+    val before = replay(original, false)
+    val after = replay(mutated, true)
+    check(before.take(8) == after.take(8) && before[8] != after[8])
+    fun reject(name: String, rows: List<Row>, message: String) {
+        val failure = runCatching { replay(original + (name to rows), false) }.exceptionOrNull()
+        check(failure?.message == message) { "Expected rejection for $message, got $failure" }
+    }
+    val taps = original.getValue(TAPS)
+    reject(TAPS, taps + taps.first(), "duplicate ID")
+    reject(TAPS, listOf(taps.first() + ("tap_wall_ms" to "1")) + taps.drop(1), "tap chronology")
+    reject(TAPS, listOf(taps.first() + ("session_id" to "lost")) + taps.drop(1), "unknown session")
+    val homes = original.getValue(HOME)
+    reject(HOME, homes.map { it + ("catalogue_seq" to "999") }, "catalogue link")
+    println("ExportReplayHost: PASS (43 rows, 10 visits, 7 taps, 4 eligible, 6 rules, paired days, altered future)")
+}
