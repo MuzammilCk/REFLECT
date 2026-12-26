@@ -8,7 +8,7 @@
 
 ### Build 004 — Gate A
 
-All four assignments are ready for manual dispatch. The common prerequisite is owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. The coordination baseline is its direct child containing this block and the four contracts. No worker launched by Codex, no candidate, no verifier yet.
+All four assignments are ready for manual dispatch at `de345f3751808ecef722e4f51061d45ccd27de7c`, direct child of owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. No worker launched by Codex, no candidate, no verifier yet.
 
 | Worker and scope | Contract | Branch | Absolute worktree |
 |---|---|---|---|
@@ -452,6 +452,12 @@ done
 - The owner accepted Build 003 with the independent readiness result, supervised C12 evidence and all recorded limitations at `0f6c5ab967276cc557cc4e92be2bb6e37dbf3d95`. **8 PASS, 3 PARTIAL (B03-05/08/10), 1 BLOCKED (B03-11)**. Controlled shutdown and restart passed separately. Abrupt process death remains unverified after the OEM permission denial. Stock Home restored, REFLECT stopped, Usage access off at the end of testing.
 - Reviewed candidate `bddea9f991bd3a3894dfc2eea0060590a167d921`. Preserved the existing debug APK and made a byte-identical archive at `~/.cache/reflect-build001/archive/build003-bddea9f-app-debug.apk`. `cmp` passed and SHA-256 matched `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Prior worktrees, validation evidence, local diagnostics and exports remain untouched.
 - Build 004 inherits the physical matrix above, Build 002 C12-08–19 and earlier evidence limits, provisional F2, F3/F6/F7/F8, temporal ties, identity, OEM exclusions, export and recovery questions. C12-20 is safety-skipped. No physical power button, reboot, permission bypass or unsafe process manipulation. The owner authorized System Validation only. The additional post-Build 004 Codex audit remains due alongside independent review.
+
+## 2026-12-26 — Build 004 Gate A dispatch prepared
+
+- Created the four listed branches and sibling worktrees at `de345f3751808ecef722e4f51061d45ccd27de7c`. Verified branch, HEAD and clean status for each. Compared the four shared controls and four task records byte-for-byte against the coordination commit. Pairwise writable-path check found no overlap. All 19 prior worktrees remained clean.
+- Cached Corretto 17.0.21.1, Android 35, build-tools 34.0.0, Gradle 8.9 and Python 3.15.2 available. Only state and four task records changed. No source, tests, APK build, device run, raw-data access or worker execution during kickoff.
+- **AWAITING_WORKER_HANDOFFS.** Resume when the owner provides actual local handoffs or requests inspection of completed branches. Collection remains **NOT STARTED**.
 
 ## Append future entries
 
