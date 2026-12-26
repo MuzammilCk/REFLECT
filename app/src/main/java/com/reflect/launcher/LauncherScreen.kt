@@ -83,6 +83,7 @@ internal class LauncherScreen(
     private val onSelection: (ComponentName, UserHandle) -> Unit,
     private val onOpenUsageAccessSettings: () -> Unit = {},
     private val onImportUsage: () -> Unit = {},
+    private val onImportUsageOverlap1h: () -> Unit = {},
     private val onExportCsv: () -> Unit = {},
 ) {
     private data class ProfileInfo(
@@ -450,6 +451,7 @@ internal class LauncherScreen(
         // Minimal non-adaptive collector controls. The alphabetical app list stays pure.
         addRecoveryButton("Usage access settings") { onOpenUsageAccessSettings() }
         addRecoveryButton("Import usage events") { onImportUsage() }
+        addRecoveryButton("Re-import last 1h") { onImportUsageOverlap1h() }
         addRecoveryButton("Export CSVs") { onExportCsv() }
 
         val collectorStatus = TextView(activity).apply {

@@ -1,19 +1,20 @@
 package com.reflect.launcher
 
+import java.io.ByteArrayInputStream
 import java.io.StringWriter
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Pure-Kotlin (zero Android imports) end-to-end integration checks across the
- * integrated Build 003 Wave 1 pipeline:
+ * integrated Build 003 pipeline:
  * HomeSession + SessionEvents + SelectionDispatcher + CatalogueLogic +
- * UsageImportLogic + CollectorSchema + CsvExporter.
+ * UsageImportLogic + CollectorCoordinatorLogic + CollectorSchema + CsvExporter.
  *
- * Scope note: pure-Kotlin checks only (no Android runtime, SQLite, or
- * CollectorCoordinator persistence wiring — Wave 3B covers
- * CollectorCoordinatorChecks.kt and updated verifyExportParity read-back after
- * Agent 2 merges). Includes an unfiltered V05 backward clock-jump check
- * ([300, 150] around homeEntry=200).
+ * Scope note: pure-Kotlin checks only (no Android runtime or SQLite).
+ * Covers real UTF-8 read-back verification (`CsvExporter.verifyWrittenStream`),
+ * unfiltered V05 backward clock-jump (`[300, 150]` around `homeEntry=200`),
+ * V02 out-of-order batch exclusion, V03 `skippedEntryCount > 0` GAP safety, and
+ * V08 discarded read-back rejection.
  */
 private fun requireCheck(condition: Boolean, message: () -> String) {
     if (!condition) {
@@ -753,13 +754,67 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
         }
     }
 
-    // Wave 3B updates verifyExportParity read-back verification after Agent 2 merges.
-    val summary = CsvExporter.verifyExportParity(files, expectedCounts)
+    // V08: verify ALL 5 exported CSV buffers through real UTF-8 ByteArrayInputStream read-back
+    // before passing them to verifyExportParity.
+    val verifiedFiles = files.map { file ->
+        val bytes = texts.getValue(file.fileName).toByteArray(Charsets.UTF_8)
+        CsvExporter.verifyWrittenStream(
+            expected = file,
+            readStream = { ByteArrayInputStream(bytes) }
+        )
+    }
+    requireCheck(verifiedFiles.all { it.readBackVerified && it.actualSha256Hex == it.sha256Hex && it.actualRowCount == it.rowCount }) {
+        "All 5 files must pass real UTF-8 read-back verification"
+    }
+
+    val summary = CsvExporter.verifyExportParity(verifiedFiles, expectedCounts)
     requireCheck(summary.parityVerified && summary.schemaVersion == 1 && summary.exportFormatVersion == "1") {
         "Expected verified ExportSummary v1"
     }
     requireCheck(summary.totalRowsWritten == expectedCounts.values.sum()) {
         "totalRowsWritten mismatch: ${summary.totalRowsWritten}"
+    }
+
+    // V08: unverified ExportFileResult (without readBackVerified) must fail verifyExportParity.
+    var unverifiedRejected = false
+    try {
+        CsvExporter.verifyExportParity(files, expectedCounts)
+    } catch (_: ExportParityException) {
+        unverifiedRejected = true
+    }
+    requireCheck(unverifiedRejected) {
+        "V08: verifyExportParity must reject files that were not read-back verified"
+    }
+
+    // V08: discarded (empty) read-back stream must fail with ExportParityException.
+    var discardedRejected = false
+    try {
+        CsvExporter.verifyWrittenStream(
+            expected = files.first(),
+            readStream = { ByteArrayInputStream(ByteArray(0)) }
+        )
+    } catch (_: ExportParityException) {
+        discardedRejected = true
+    }
+    requireCheck(discardedRejected) {
+        "V08: discarded empty read-back stream must throw ExportParityException"
+    }
+
+    // V08: fabricated all-zero SHA-256 digest must fail with ExportParityException.
+    val zeroDigest = "0".repeat(64)
+    val fabricatedFile = files.first().copy(sha256Hex = zeroDigest)
+    val firstBytes = texts.getValue(files.first().fileName).toByteArray(Charsets.UTF_8)
+    var zeroDigestRejected = false
+    try {
+        CsvExporter.verifyWrittenStream(
+            expected = fabricatedFile,
+            readStream = { ByteArrayInputStream(firstBytes) }
+        )
+    } catch (_: ExportParityException) {
+        zeroDigestRejected = true
+    }
+    requireCheck(zeroDigestRejected) {
+        "V08: fabricated all-zero SHA-256 digest must throw ExportParityException"
     }
 
     // Tamper detection on verifyExportParity
@@ -768,7 +823,7 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
     }
     var parityFailed = false
     try {
-        CsvExporter.verifyExportParity(files, tampered)
+        CsvExporter.verifyExportParity(verifiedFiles, tampered)
     } catch (_: ExportParityException) {
         parityFailed = true
     }
@@ -784,16 +839,155 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
     requireCheck(streamMismatchFailed) { "exportUsageEvents must throw ExportParityException on row count mismatch" }
 }
 
+private fun checkV02OutOfOrderFutureBatchExcluded() {
+    val history = ArrayList<CatalogueEntryRecord>()
+    val b1 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = CatalogueScanInput(
+            effectiveWallMs = 100L,
+            effectiveElapsedRealtimeMs = 10L,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(RawCatalogueEntry("com.example.a", ".Main", 0L, "A")),
+                ),
+            ),
+        ),
+    )
+    history.addAll(b1.rows)
+
+    val b2 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = CatalogueScanInput(
+            effectiveWallMs = 300L,
+            effectiveElapsedRealtimeMs = 30L,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        RawCatalogueEntry("com.example.a", ".Main", 0L, "A"),
+                        RawCatalogueEntry("com.example.b", ".Main", 0L, "B"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(b2.rows)
+
+    // Out-of-order earlier wall clock batch (seq=3 at wallMs=150) arrives after seq=2 (wallMs=300).
+    val b3 = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = CatalogueScanInput(
+            effectiveWallMs = 150L,
+            effectiveElapsedRealtimeMs = 40L,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        RawCatalogueEntry("com.example.a", ".Main", 0L, "A"),
+                        RawCatalogueEntry("com.example.b", ".Main", 0L, "B"),
+                        RawCatalogueEntry("com.example.c", ".Main", 0L, "C"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(b3.rows)
+
+    val at200 = CatalogueLogic.reconstructAtWallMsWithStatus(history, 200L)
+    requireCheck(
+        at200.targetSeq == 3L &&
+            at200.candidates.none { it.packageName == "com.example.b" } &&
+            at200.candidates.map { it.packageName }.toSet() == setOf("com.example.a", "com.example.c") &&
+            at200.status == CatalogueLogic.STATUS_OK_WITH_GAPS &&
+            CatalogueLogic.GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED in at200.gapNotes
+    ) { "V02: out-of-order future batch B must be excluded at wallMs=200, got $at200" }
+}
+
+private fun checkV03SkippedEntryEmitsGapAndNoFalseRemoved() {
+    val history = ArrayList<CatalogueEntryRecord>()
+    val initial = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = CatalogueScanInput(
+            effectiveWallMs = 1_000L,
+            effectiveElapsedRealtimeMs = 100L,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        RawCatalogueEntry("com.example.alpha", ".Main", 0L, "Alpha"),
+                        RawCatalogueEntry("com.example.beta", ".Main", 0L, "Beta"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history.addAll(initial.rows)
+
+    // Unreadable skipped entry in profile 0 (even with forceSnapshot=true) must emit GAP and ZERO REMOVED.
+    val skippedScan = CatalogueLogic.diffCatalogue(
+        previousHistory = history,
+        scan = CatalogueScanInput(
+            effectiveWallMs = 2_000L,
+            effectiveElapsedRealtimeMs = 200L,
+            timezoneId = "Asia/Kolkata",
+            utcOffsetMs = 19_800_000,
+            bootCount = 4,
+            forceSnapshot = true,
+            profiles = listOf(
+                ProfileScanOutcome(
+                    userSerial = 0L,
+                    entries = listOf(
+                        RawCatalogueEntry("com.example.alpha", ".Main", 0L, "Alpha"),
+                    ),
+                    readSucceeded = true,
+                    skippedEntryCount = 1,
+                ),
+            ),
+        ),
+    )
+    requireCheck(skippedScan.hasGap) { "V03: skippedEntryCount > 0 must mark hasGap=true" }
+    requireCheck(skippedScan.rows.none { it.changeType == CatalogueLogic.CHANGE_REMOVED }) {
+        "V03: skippedEntryCount > 0 must NEVER emit REMOVED rows, got ${skippedScan.rows}"
+    }
+    requireCheck(
+        skippedScan.rows.any {
+            it.changeType == CatalogueLogic.CHANGE_GAP &&
+                it.isLaunchable == null &&
+                it.gapNote == "entriesUnreadable:1:0"
+        }
+    ) { "V03: expected entriesUnreadable:1:0 GAP row, got ${skippedScan.rows}" }
+    history.addAll(skippedScan.rows)
+
+    val recon = CatalogueLogic.reconstructAtSeqWithStatus(history, skippedScan.catalogueSeq!!)
+    requireCheck(
+        recon.status == CatalogueLogic.STATUS_OK_WITH_GAPS &&
+            recon.candidates.map { it.packageName }.toSet() == setOf("com.example.alpha", "com.example.beta")
+    ) { "V03: previously active Beta must persist after skipped-entry GAP, got $recon" }
+}
+
 fun runCollectorIntegrationChecks(): Int {
     val (baseSessions, gaps) = checkMultiSessionLifecycleAndRestartUniqueness()
     val launches = checkFailedLaunchAndOrphanTapPreserved()
     val catalogue = checkCatalogueLifecyclePartialGapAndZeroFutureLeakage()
     val usage = checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJump()
     checkUnfilteredV05ClockJumpAroundHomeEntry()
+    checkV02OutOfOrderFutureBatchExcluded()
+    checkV03SkippedEntryEmitsGapAndNoFalseRemoved()
 
-    // Pure-Kotlin resolver enrichment ONLY (synthetic fixture shaping for CSV export).
-    // This does NOT claim to test CollectorCoordinator persistence wiring; Wave 3B covers
-    // CollectorCoordinator reconciliation/persistence in CollectorCoordinatorChecks.kt.
+    // Pure-Kotlin resolver enrichment via CollectorCoordinatorLogic (synthetic fixture shaping for CSV export).
     val enrichedSessions = baseSessions.map { s ->
         if (s.sessionId == "run-A:1") {
             s.copy(
@@ -804,6 +998,11 @@ fun runCollectorIntegrationChecks(): Int {
                 prevAppAgeMs = usage.resolvedContext.prevAppAgeMs,
                 contextStatus = usage.resolvedContext.contextStatus,
                 exclusionPolicyVersion = usage.resolvedContext.exclusionPolicyVersion,
+                gapFlag = if (usage.resolvedContext.hasUnverifiedExclusions) {
+                    CollectorCoordinatorLogic.GAP_UNVERIFIED_EXCLUSIONS
+                } else {
+                    s.gapFlag
+                },
             )
         } else {
             s
@@ -823,7 +1022,7 @@ fun runCollectorIntegrationChecks(): Int {
     }
 
     checkFullFiveFileCsvExportParityAndTamperDetection(fixture)
-    return 6
+    return 9
 }
 
 fun main() {

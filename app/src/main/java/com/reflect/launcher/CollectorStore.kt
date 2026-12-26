@@ -452,17 +452,31 @@ internal class CollectorStore(
 
     /**
      * Returns sessions awaiting or eligible for previous-app context reconciliation,
-     * ordered chronologically.
+     * ordered chronologically. When [fromEntryWallMs] is provided, also includes sessions
+     * with `entry_wall_ms >= fromEntryWallMs` so stale `'resolved'` rows covered by a
+     * newly imported window are reconciled (e.g. Import A → open B → return Home → Import B).
      */
-    fun querySessionsForContextReconciliation(): List<HomeSessionRow> {
+    fun querySessionsForContextReconciliation(fromEntryWallMs: Long? = null): List<HomeSessionRow> {
         val db = readableDatabase
         val cols = CollectorSchema.HOME_SESSIONS_COLUMNS.toTypedArray()
         val result = ArrayList<HomeSessionRow>()
+        val baseSelection =
+            "context_status IS NULL OR context_status IN ('pendingImport', 'missingUsageAccess', 'noPriorRealApp')"
+        val selection = if (fromEntryWallMs != null) {
+            "($baseSelection) OR entry_wall_ms >= ?"
+        } else {
+            baseSelection
+        }
+        val selectionArgs = if (fromEntryWallMs != null) {
+            arrayOf(fromEntryWallMs.toString())
+        } else {
+            null
+        }
         db.query(
             CollectorSchema.TABLE_HOME_SESSIONS,
             cols,
-            "context_status IS NULL OR context_status IN ('pendingImport', 'missingUsageAccess', 'noPriorRealApp')",
-            null,
+            selection,
+            selectionArgs,
             null,
             null,
             "entry_wall_ms ASC, entry_elapsed_realtime_ms ASC, process_run_id ASC, session_seq ASC"
