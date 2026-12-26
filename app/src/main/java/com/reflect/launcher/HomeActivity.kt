@@ -15,14 +15,19 @@ class HomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         coordinator = CollectorCoordinator.get(this)
-        probe = ProbeLog(this)
+        probe = ProbeLog(
+            activity = this,
+            bootCountProvider = { coordinator.cachedBootCount() }
+        )
         coordinator.attachProbe(probe)
         probe.record("onCreate")
         probe.register()
         val launcher = AppLaunch(
             activity = this,
             processRunId = ProbeLog.processRunId,
-            onLaunchPersisted = { row -> coordinator.persistLaunchEvent(row) }
+            onLaunchPersisted = { row -> coordinator.persistLaunchEvent(row) },
+            bootCountProvider = { coordinator.cachedBootCount() },
+            userSerialProvider = { user -> coordinator.cachedUserSerial(user) }
         )
         screen = LauncherScreen(
             activity = this,
@@ -31,6 +36,7 @@ class HomeActivity : Activity() {
             },
             onOpenUsageAccessSettings = { openUsageAccessSettings() },
             onImportUsage = { importUsageNow() },
+            onImportUsageOverlap1h = { importUsageOverlap1h() },
             onExportCsv = { launchExportTreePicker() }
         )
         screen.show()
@@ -125,6 +131,13 @@ class HomeActivity : Activity() {
     private fun importUsageNow() {
         screen.updateCollectorStatus("Collector status: importing usage events…")
         coordinator.importUsageNow { snapshot ->
+            screen.updateCollectorStatus(formatCollectorStatus(snapshot))
+        }
+    }
+
+    private fun importUsageOverlap1h() {
+        screen.updateCollectorStatus("Collector status: re-importing last 1h usage events…")
+        coordinator.importUsageOverlap1h { snapshot ->
             screen.updateCollectorStatus(formatCollectorStatus(snapshot))
         }
     }

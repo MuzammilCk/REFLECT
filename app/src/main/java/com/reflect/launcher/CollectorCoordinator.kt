@@ -1,12 +1,17 @@
 package com.reflect.launcher
 
 import android.content.Context
+import android.content.pm.LauncherApps
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import java.io.OutputStreamWriter
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -45,6 +50,8 @@ internal fun formatCollectorStatus(snapshot: CollectorStatusSnapshot): String {
  * - Holds `applicationContext` only; never retains an `Activity`.
  * - Every boundary event is handed off synchronously with zero disk I/O on the UI thread to
  *   one background daemon executor (`reflect-collector`).
+ * - Caches `bootCount` and `UserHandle -> serial` off the UI thread so `ProbeLog` and
+ *   `AppLaunch` perform zero synchronous `Settings` / `UserManager` IPC on the UI thread (V09).
  * - No background polling, services, scheduling, network calls, or automatic uploads.
  * - Never logs app names, labels, events, or exception text.
  */
@@ -57,7 +64,9 @@ internal class CollectorCoordinator private constructor(context: Context) {
     private val store = CollectorStore(appContext)
     private val importBatchSeq = AtomicLong(0L)
     private val catalogueLock = Any()
+    private val userSerialCache = ConcurrentHashMap<UserHandle, Long>()
 
+    @Volatile private var cachedBootCountValue: Int? = null
     @Volatile private var lastImportStatus: String? = null
     @Volatile private var lastExportStatus: String? = null
 
@@ -75,12 +84,22 @@ internal class CollectorCoordinator private constructor(context: Context) {
                     store.flush()
                 }
             }
-        }
+        },
+        bootCountProvider = { cachedBootCount() }
     )
+
+    init {
+        submit { refreshDeviceCaches() }
+    }
 
     fun attachProbe(probe: ProbeLog) {
         probe.onBoundaryEvent = { event -> onBoundaryEvent(event) }
     }
+
+    // Non-blocking background-cached reads for UI-thread callers (V09).
+    fun cachedBootCount(): Int? = cachedBootCountValue
+
+    fun cachedUserSerial(user: UserHandle): Long? = userSerialCache[user]
 
     // Main-thread entry point from ProbeLog; only enqueues, never touches disk.
     fun onBoundaryEvent(event: SessionBoundaryEvent) {
@@ -97,6 +116,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
     }
 
     fun startCatalogue() {
+        submit { refreshDeviceCaches() }
         tracker.start(scanImmediately = true)
     }
 
@@ -113,74 +133,78 @@ internal class CollectorCoordinator private constructor(context: Context) {
     // -------------------------------------------------------------------------
 
     private fun persistEntry(event: SessionBoundaryEvent.Entry) {
-        // Drain prior queued writes so the context query and catalogue sequence are current
+        // Drain prior queued writes so the context query and catalogue history are current
         // and the entry insert runs before any later exit update on the store writer.
         store.flush()
-        val summary = try {
-            store.querySummaryCounts()
-        } catch (_: RuntimeException) {
-            null
-        }
         val usageAccessGranted = UsageImporter.hasUsageAccess(appContext)
-        val importAvailable = (summary?.importLogCount ?: 0L) > 0L
+        val importAvailable = try {
+            store.hasSuccessfulOrPartialImport()
+        } catch (_: RuntimeException) {
+            false
+        }
         val policy = UsageImportLogic.ExclusionPolicy()
-        val context = resolveContext(event.wallMs, usageAccessGranted, importAvailable, policy)
-        val catalogueSeq = summary?.lastCatalogueSeq?.takeIf { it > 0L }
+        val resolved = resolveEntryContextAndCatalogue(
+            entryWallMs = event.wallMs,
+            usageAccessGranted = usageAccessGranted,
+            importAvailable = importAvailable,
+            policy = policy
+        )
         val row = HomeSessionRow(
             sessionId = event.sessionKey,
             processRunId = event.processRunId,
             sessionSeq = event.sessionSeq,
             entryWallMs = event.wallMs,
             entryElapsedRealtimeMs = event.elapsedRealtimeMs,
+            gapFlag = resolved.gapFlagToMerge,
             timezoneId = event.timezoneId,
             utcOffsetMs = event.utcOffsetMs,
             bootCount = event.bootCount,
-            prevAppId = context.prevAppId,
-            prevAppPackage = context.prevAppPackage,
-            prevAppClass = context.prevAppClass,
-            prevAppEventWallMs = context.prevAppEventWallMs,
-            prevAppAgeMs = context.prevAppAgeMs,
-            contextStatus = context.contextStatus,
-            exclusionPolicyVersion = context.exclusionPolicyVersion,
-            catalogueSeq = catalogueSeq,
+            prevAppId = resolved.context.prevAppId,
+            prevAppPackage = resolved.context.prevAppPackage,
+            prevAppClass = resolved.context.prevAppClass,
+            prevAppEventWallMs = resolved.context.prevAppEventWallMs,
+            prevAppAgeMs = resolved.context.prevAppAgeMs,
+            contextStatus = resolved.context.contextStatus,
+            exclusionPolicyVersion = resolved.context.exclusionPolicyVersion,
+            catalogueSeq = resolved.catalogueSeq,
             entryInstanceId = event.entryInstanceId
         )
         store.enqueueSessionEntry(row)
     }
 
-    private fun resolveContext(
-        homeEntryWallMs: Long,
+    private fun resolveEntryContextAndCatalogue(
+        entryWallMs: Long,
         usageAccessGranted: Boolean,
         importAvailable: Boolean,
         policy: UsageImportLogic.ExclusionPolicy
-    ): UsageImportLogic.PreviousAppContext {
+    ): CollectorCoordinatorLogic.ResolvedSessionContext {
+        val catalogueHistory = try {
+            store.queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
+        } catch (_: RuntimeException) {
+            emptyList()
+        }
         return try {
-            val rows = if (importAvailable) store.queryUsageEventsForContext(homeEntryWallMs) else emptyList()
-            val events = rows.map { row ->
-                UsageImportLogic.UsageEventRecord(
-                    importBatchId = row.importBatchId,
-                    originalOrderIndex = row.originalOrderIndex,
-                    eventWallMs = row.eventWallMs,
-                    eventElapsedRealtimeMs = row.eventElapsedRealtimeMs,
-                    eventType = row.eventType,
-                    packageName = row.packageName,
-                    className = row.className,
-                    timezoneId = row.timezoneId,
-                    utcOffsetMs = row.utcOffsetMs,
-                    dedupKey = row.dedupKey,
-                    batchOrder = null
-                )
+            val allEvents = if (importAvailable) {
+                store.queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord)
+            } else {
+                emptyList()
             }
-            UsageImportLogic.resolvePreviousAppContext(
-                events = events,
-                homeEntryWallMs = homeEntryWallMs,
+            CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+                entryWallMs = entryWallMs,
+                allEvents = allEvents,
                 usageAccessGranted = usageAccessGranted,
-                exclusionPolicy = policy,
-                importAvailable = importAvailable
+                importAvailable = importAvailable,
+                policy = policy,
+                catalogueHistory = catalogueHistory
             )
         } catch (_: RuntimeException) {
-            // Never invent a previous app on read failure; keep status explicit.
-            UsageImportLogic.PreviousAppContext(
+            // Never invent a previous app on read failure; keep status explicit and preserve
+            // entry-bounded catalogue linkage when available.
+            val catalogueSeq = CatalogueLogic.reconstructAtWallMsWithStatus(
+                history = catalogueHistory,
+                atWallMs = entryWallMs
+            ).targetSeq
+            val fallbackContext = UsageImportLogic.PreviousAppContext(
                 prevAppId = null,
                 prevAppPackage = null,
                 prevAppClass = null,
@@ -191,7 +215,66 @@ internal class CollectorCoordinator private constructor(context: Context) {
                 hasUnverifiedExclusions = policy.hasUnverifiedExclusions,
                 userSerial = null
             )
+            CollectorCoordinatorLogic.ResolvedSessionContext(
+                context = fallbackContext,
+                catalogueSeq = catalogueSeq,
+                gapFlagToMerge = if (fallbackContext.hasUnverifiedExclusions) {
+                    CollectorCoordinatorLogic.GAP_UNVERIFIED_EXCLUSIONS
+                } else {
+                    null
+                }
+            )
         }
+    }
+
+    /**
+     * Reconciles eligible sessions (including stale `'resolved'` sessions with
+     * `entry_wall_ms >= importStartWallMs`) after a `success` or `partial` import (V01, V05, V07).
+     * Lets store read exceptions propagate so the caller never overwrites valid rows.
+     */
+    private fun reconcileSessionsAfterImport(importStartWallMs: Long): Int {
+        store.flush()
+        val usageAccessGranted = UsageImporter.hasUsageAccess(appContext)
+        val importAvailable = store.hasSuccessfulOrPartialImport()
+        val policy = UsageImportLogic.ExclusionPolicy()
+        val allEvents = if (importAvailable) {
+            store.queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord)
+        } else {
+            emptyList()
+        }
+        val catalogueHistory = store.queryCatalogueHistoryAll()
+            .map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
+        val sessions = store.querySessionsForContextReconciliation(fromEntryWallMs = importStartWallMs)
+        var reconciledCount = 0
+        for (session in sessions) {
+            if (!CollectorCoordinatorLogic.shouldReconcileSession(session, importStartWallMs)) {
+                continue
+            }
+            val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+                entryWallMs = session.entryWallMs,
+                allEvents = allEvents,
+                usageAccessGranted = usageAccessGranted,
+                importAvailable = importAvailable,
+                policy = policy,
+                catalogueHistory = catalogueHistory
+            )
+            val update = CollectorCoordinatorLogic.computeSessionContextUpdate(session, resolved)
+                ?: continue
+            val updated = store.updateSessionContext(
+                sessionId = update.sessionId,
+                prevAppId = update.prevAppId,
+                prevAppPackage = update.prevAppPackage,
+                prevAppClass = update.prevAppClass,
+                prevAppEventWallMs = update.prevAppEventWallMs,
+                prevAppAgeMs = update.prevAppAgeMs,
+                contextStatus = update.contextStatus,
+                exclusionPolicyVersion = update.exclusionPolicyVersion,
+                gapFlagToMerge = update.gapFlagToMerge,
+                catalogueSeq = update.catalogueSeq
+            )
+            if (updated) reconciledCount++
+        }
+        return reconciledCount
     }
 
     private fun persistExit(event: SessionBoundaryEvent.Exit) {
@@ -246,51 +329,51 @@ internal class CollectorCoordinator private constructor(context: Context) {
     }
 
     private fun loadCatalogueBaseline(): List<CatalogueEntryRecord> =
-        store.queryCatalogueHistoryUpTo(Long.MAX_VALUE).map { row ->
-            CatalogueEntryRecord(
-                catalogueSeq = row.catalogueSeq,
-                effectiveWallMs = row.effectiveWallMs,
-                effectiveElapsedRealtimeMs = row.effectiveElapsedRealtimeMs,
-                changeType = row.changeType,
-                appId = row.appId,
-                packageName = row.packageName,
-                className = row.className,
-                userSerial = row.userSerial,
-                historicalLabel = row.historicalLabel,
-                isLaunchable = row.isLaunchable,
-                timezoneId = row.timezoneId,
-                utcOffsetMs = row.utcOffsetMs,
-                bootCount = row.bootCount,
-                gapNote = row.gapNote
-            )
-        }
+        store.queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
 
     private fun loadNextCatalogueSeq(): Long =
         store.querySummaryCounts().lastCatalogueSeq + 1L
 
     // -------------------------------------------------------------------------
-    // On-demand usage import
+    // On-demand usage import (V01, V04, V05, V07, V10)
     // -------------------------------------------------------------------------
 
     fun importUsageNow(onDone: (CollectorStatusSnapshot) -> Unit) {
+        performImport(CollectorCoordinatorLogic.ImportMode.INCREMENTAL, onDone)
+    }
+
+    fun importUsageOverlap1h(onDone: (CollectorStatusSnapshot) -> Unit) {
+        performImport(CollectorCoordinatorLogic.ImportMode.OVERLAP_1H, onDone)
+    }
+
+    private fun performImport(
+        mode: CollectorCoordinatorLogic.ImportMode,
+        onDone: (CollectorStatusSnapshot) -> Unit
+    ) {
         submit {
             val nowWallMs = System.currentTimeMillis()
             val previousEnd = try {
-                queryLastSuccessfulImportEnd()
+                // Strictly 'success'-only watermark; partial/failed/denied never advance it (V04).
+                store.queryLastCompletedImportEnd()
             } catch (_: RuntimeException) {
                 null
             }
-            val startWallMs = previousEnd ?: (nowWallMs - FIRST_IMPORT_WINDOW_MS)
+            val window = CollectorCoordinatorLogic.computeNextImportWindow(
+                lastCompletedEndWallMs = previousEnd,
+                nowWallMs = nowWallMs,
+                mode = mode
+            )
             val batchSeq = importBatchSeq.incrementAndGet()
             val bootInt = readBootCount()
+            cachedBootCountValue = bootInt
             val result = try {
                 UsageImporter.importRange(
                     context = appContext,
                     processRunId = ProbeLog.processRunId,
                     batchSeq = batchSeq,
-                    startWallMs = startWallMs,
-                    endWallMs = nowWallMs,
-                    previousQueryEndWallMs = previousEnd,
+                    startWallMs = window.startWallMs,
+                    endWallMs = window.endWallMs,
+                    previousQueryEndWallMs = window.previousQueryEndWallMs,
                     bootCount = bootInt?.toLong()
                 )
             } catch (_: RuntimeException) {
@@ -333,8 +416,21 @@ internal class CollectorCoordinator private constructor(context: Context) {
                 try {
                     // SQLite records the actual raw/inserted/deduplicated counts in import_log.
                     val counts = store.insertUsageImportBatch(logRow, eventRows)
+                    val reconciledSuffix = if (
+                        log.status == UsageImportLogic.STATUS_SUCCESS ||
+                        log.status == UsageImportLogic.STATUS_PARTIAL
+                    ) {
+                        val reconciled = try {
+                            reconcileSessionsAfterImport(window.startWallMs)
+                        } catch (_: RuntimeException) {
+                            null
+                        }
+                        if (reconciled == null) " reconcile=failed" else " reconciled=$reconciled"
+                    } else {
+                        ""
+                    }
                     lastImportStatus =
-                        "${log.status} raw=${counts.rawCount} inserted=${counts.insertedCount} dedup=${counts.deduplicatedCount}"
+                        "${log.status} raw=${counts.rawCount} inserted=${counts.insertedCount} dedup=${counts.deduplicatedCount}$reconciledSuffix"
                 } catch (_: RuntimeException) {
                     lastImportStatus = "persistFailed"
                 }
@@ -343,26 +439,16 @@ internal class CollectorCoordinator private constructor(context: Context) {
         }
     }
 
-    private fun queryLastSuccessfulImportEnd(): Long? {
-        val db = store.readableDatabase
-        db.rawQuery(
-            "SELECT MAX(query_end_wall_ms) FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
-                "WHERE status IN ('success', 'partial') AND query_end_wall_ms > 0",
-            null
-        ).use { cursor ->
-            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
-            return cursor.getLong(0).takeIf { it > 0L }
-        }
-    }
-
     // -------------------------------------------------------------------------
-    // On-demand CSV export via SAF tree URI (no storage permission)
+    // On-demand CSV export via SAF tree URI with read-back verification (V08)
     // -------------------------------------------------------------------------
 
     fun exportAllCsvToTree(treeUri: Uri, onDone: (CollectorStatusSnapshot) -> Unit) {
         submit {
             lastExportStatus = try {
                 performTreeExport(treeUri)
+            } catch (_: ExportParityException) {
+                "failed"
             } catch (_: RuntimeException) {
                 "failed"
             } catch (_: Exception) {
@@ -390,27 +476,72 @@ internal class CollectorCoordinator private constructor(context: Context) {
         }
         val folderUri = createdFolder ?: parentUri
         val namePrefix = if (createdFolder != null) "" else "$folderName-"
-        val summary = store.exportAllCsv { fileName ->
-            val documentUri = try {
-                DocumentsContract.createDocument(
-                    resolver,
-                    folderUri,
-                    "text/csv",
-                    namePrefix + fileName
-                )
-            } catch (_: Exception) {
-                null
-            } ?: throw IllegalStateException("Could not create export document")
-            val output = resolver.openOutputStream(documentUri)
-                ?: throw IllegalStateException("Could not open export document")
-            OutputStreamWriter(output, Charsets.UTF_8)
+        val createdUris = LinkedHashMap<String, Uri>()
+        val summary = store.exportAllCsvVerified(
+            writerProvider = { fileName ->
+                val documentUri = try {
+                    DocumentsContract.createDocument(
+                        resolver,
+                        folderUri,
+                        "text/csv",
+                        namePrefix + fileName
+                    )
+                } catch (_: Exception) {
+                    null
+                } ?: throw IllegalStateException("Could not create export document")
+                createdUris[fileName] = documentUri
+                val output = resolver.openOutputStream(documentUri)
+                    ?: throw IllegalStateException("Could not open export document")
+                OutputStreamWriter(output, Charsets.UTF_8)
+            },
+            readBackProvider = { fileName ->
+                val documentUri = createdUris[fileName]
+                    ?: throw ExportParityException("Missing created export URI for $fileName")
+                resolver.openInputStream(documentUri)
+                    ?: throw ExportParityException("Could not open read-back stream for $fileName")
+            }
+        )
+        return if (summary.parityVerified) {
+            "ok files=${summary.files.size} rows=${summary.totalRowsWritten} verified=true"
+        } else {
+            "failed"
         }
-        return "ok files=${summary.files.size} rows=${summary.totalRowsWritten} parity=${summary.parityVerified}"
     }
 
     // -------------------------------------------------------------------------
-    // Status snapshot
+    // Background caches & status snapshot
     // -------------------------------------------------------------------------
+
+    private fun refreshDeviceCaches() {
+        cachedBootCountValue = readBootCount()
+        val userManager = try {
+            appContext.getSystemService(UserManager::class.java)
+        } catch (_: RuntimeException) {
+            null
+        } ?: return
+        val launcherApps = try {
+            appContext.getSystemService(LauncherApps::class.java)
+        } catch (_: RuntimeException) {
+            null
+        }
+        val profiles = try {
+            launcherApps?.profiles
+        } catch (_: RuntimeException) {
+            null
+        }?.takeIf { it.isNotEmpty() } ?: listOf(Process.myUserHandle())
+        for (profile in profiles) {
+            val serial = try {
+                CatalogueLogic.normalizeUserSerial(userManager.getSerialNumberForUser(profile))
+            } catch (_: RuntimeException) {
+                null
+            }
+            if (serial != null) {
+                userSerialCache[profile] = serial
+            } else {
+                userSerialCache.remove(profile)
+            }
+        }
+    }
 
     private fun deliverStatus(onDone: (CollectorStatusSnapshot) -> Unit) {
         val snapshot = buildSnapshot()
@@ -424,6 +555,7 @@ internal class CollectorCoordinator private constructor(context: Context) {
     }
 
     private fun buildSnapshot(): CollectorStatusSnapshot {
+        refreshDeviceCaches()
         val usageAccess = UsageImporter.hasUsageAccess(appContext)
         val summary = try {
             store.flush(STATUS_FLUSH_TIMEOUT_MS)
@@ -467,7 +599,6 @@ internal class CollectorCoordinator private constructor(context: Context) {
 
     companion object {
         private const val COLLECTOR_THREAD_NAME = "reflect-collector"
-        private const val FIRST_IMPORT_WINDOW_MS = 24L * 60L * 60L * 1000L
         private const val STATUS_FLUSH_TIMEOUT_MS = 2_000L
 
         @Volatile
