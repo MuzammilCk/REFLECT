@@ -2,13 +2,14 @@
 
 ## Active build — sole authorization record
 
-- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **INTEGRATION AND VALIDATION IN PROGRESS**. Owner authorized pragmatic direct implementation and integration, Home-entry usage imports without a 24h cap, full coverage before resolved context, a single tools button and per-visit scroll reset.
+- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **AWAITING OWNER AUTHORIZATION FOR SUPERVISED C12**. Owner authorized pragmatic direct implementation and integration, Home-entry usage imports without a 24h cap, full coverage before resolved context, a single tools button and per-visit scroll reset.
 - **Mandatory before collection** — recover historical catalogue linkage for later entries after reboot or unknown boot identity. Preserve uncertain earlier gaps and prove zero future leakage using exported evidence.
-- **Experiment 001 collection is NOT STARTED.** No device operations during kickoff. The implementation and schemas remain provisional pending validation, independent review and owner approval. Only explicit final owner approval can start the 14-day clock.
+- **Experiment 001 collection is NOT STARTED.** No Build 004 device work yet. The implementation and schemas remain provisional pending validation, independent review and owner approval. Only explicit final owner approval can start the 14-day clock.
+- **Code candidate** `f006cd8501de07c425dc91b01dd56d0cb2a1f120` on main. Lead integrated drafts and finished implementation directly. No pending worker handoffs. Independent reviewer `/root/independent_validation` recommends supervised testing only. Use [the revised C12 procedure](build004/agent4/TASK.md#supervised-c12-procedure--revised-for-owner-realignment), never the old kill/reboot steps. No device actions until independent readiness and owner authorization.
 
 ### Build 004 — original assignments (historical scope, superseded by realignment below)
 
-The owner explicitly requested four different agents to execute all four assignments. All started from `de345f3751808ecef722e4f51061d45ccd27de7c`, direct child of owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. No candidate or verifier yet.
+The owner explicitly requested four different agents to execute all four assignments. All started from `de345f3751808ecef722e4f51061d45ccd27de7c`, direct child of owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. This table records original assignments. See current candidate above and evidence below.
 
 | Worker and scope | Contract | Branch | Absolute worktree |
 |---|---|---|---|
@@ -17,13 +18,7 @@ The owner explicitly requested four different agents to execute all four assignm
 | 3 · Synthetic export and chronological replay | `docs/build004/agent3/TASK.md` | `reflect/build004/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent3` |
 | 4 · C12 validation, resource measurements and readiness | `docs/build004/agent4/TASK.md` | `reflect/build004/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent4` |
 
-**Dependencies.** Parallel work against existing Build 003 interfaces. Workers 1 and 2 own disjoint production slices. Worker 3 uses the existing five exports and host API, independently of proposed fixes. Worker 4 owns procedure and evidence design only. Review local commits against each allowlist, integrate 1 → 2 → 3 → 4. Cross-slice replay and recovery must pass on the integrated candidate. Route any necessary additional implementation through new worker handoffs. No advance on partial handoffs.
-
-**Shared dispatch rules.** Each worker reads this file, AGENTS.md, spec, context and its task first. Work only on the named local branch in its sibling worktree. Only enumerated paths are writable. Use synthetic inputs and cached tools offline. No device, adb, network, personal captures or exports, APK assembly, new dependencies, manifest changes, polling, collection, prediction UI or Lab implementation. No change to shared controls, prior records, frozen semantics or other branches. Flag unresolved policy or interface needs to the orchestrator before changing scope. Keep Schema v1 and all five headers compatible. Document any new meaning in existing exported fields for owner review. Never hide timing or eligibility evidence in private state.
-
-**Offline checks for workers 1–3.** From the assigned root use `CACHE="$HOME/.cache/reflect-build001"` then `export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"`. Run `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugUnitTestKotlin` and the assigned standalone mains via cached Java 17. Use the classpath and host instructions under Build 003 “Offline checks on the candidate” with **fresh worker-local** `host` output in ignored `app/build/` when needed. Compile host sources from the assigned tree. Do not reuse the Build 003 compiled host. JUnit runs zero tests here.
-
-**Return.** Run `git diff --check`, inspect staged names, contents and `git diff --cached --check` for scope and privacy. Commit locally. Record actual commands, results, unrun checks, limitations and substantive commit IDs in your own TASK.md, then commit that handoff. Report exact branch, final SHA, commits, paths, evidence and clean status. Mark only ready for integration or blocked. No merge, push, cleanup or self-approval.
+Original dispatch constraints and offline environment are preserved in `d1b7554`. Subsequent lead integration supersedes those dispatch rules. Use the candidate commands and current owner gate below.
 
 **Collection gate.** After integration, check the new build, offline suites, synthetic replay, APK and privacy once on the exact candidate. Obtain fresh independent read-only verification before owner-supervised C12 work. Review actual evidence with the owner, resolve outstanding validity risks and document any remaining exceptions. Require independent and owner review of readiness, approved protocols and frozen implementation, schema and evaluation decisions (agent 4 checklist). No collection on the basis of a compile, synthetic result or worker recommendation.
 
@@ -469,6 +464,40 @@ done
 Owner authorized leaner execution, direct engineering and the three collector/UI changes above. Keep scientific gates, privacy and independent verification. Product roadmap and prediction versus intention are in context. Frozen spec unchanged. No collection, device operations or trial authorized here.
 
 At main d1b7554 all four worker branches still pointed at de345f3. Inspected uncommitted drafts in 1–3 (catalogue, persistence, synthetic replay). Missing host entry points and incomplete checks, no completed handoffs. Worker 4 procedure had no recorded changes. This resumed session is taking the lead under the owner's updated direction. Preserve worker trees, integrate scoped snapshots with attribution and finish directly on main. Reconcile procedure with actual controls. Build 003 evidence remains historical. Verified existing APK matches archived bddea9f bytes and recorded digest. Candidate, independent verification, C12 evidence, additional audit and readiness decisions pending.
+
+## 2026-12-26 — Direct Build 004 integration and review
+
+- `3720284` records authorization. `db5d343` preserved 18 scoped draft files from workers 1–3 byte-for-byte (checked with git show and cmp). Original worktrees and uncommitted edits retained. No invented worker completion. Lead completed implementation and fixtures in `22131a9`, and operator procedure and proposed decisions in `ece4c0c`. No new dependencies or future UI. Spec, manifest, Schema v1 and five ordered headers unchanged.
+- Confirmed Entry alone requests incremental import on the collector queue and resets Home to the top. Tools exposes all controls and notes. Initial incremental query begins at zero when no success exists (all history Android retains, requiring owner awareness before enabling access). Subsequent incremental queries resume at the first hole after contiguous successes. Partial, failed and denied rows cannot certify coverage. Observed query coverage cannot prove OEM completeness. Old unsupported resolved rows are cleared to pending at process start. Current visits start pending or missing access. Local replay requires continuous successful half-open ranges including previous resume and Home entry, with rollback exclusions below. No inference from a successful query about unreported OEM events.
+- Export semantics to review before freeze include `completeSnapshot:N` in catalogue gap_note on every row of a complete replacement, valid same-boot batches with wall ≤ entry and elapsed strictly before entry, `catalogueTimeUncertain` on unsupported links, `ambiguousUsageOrder` on conflicting cross-batch ties and `openAcrossProcessStart` for unclosed visits. Prior session IDs and exits remain distinct. Standalone gaps without attached visits and schema metadata still need separate summary evidence. Confirm five-file sufficiency before collection.
+- Initial integration surfaced outdated expectations for recovering from unknown boot and a CSV gap flag, a missing host classpath and a hand-derived rank error (historical AA and Able precede Alpha). Corrected fixtures preserve the separate comparable-label delta and legacy future-only exclusion cases. Reran after changes. No evaluation data.
+- Independent read-only review of `22131a9` held for stale context after failed backwards query and missing app after a rollback past a catalogue delta. `129ffdd` splits usage coverage at reversed query intervals and obtains new complete catalogue evidence. Independent recheck passed those cases but reproduced later overlap inserting B@245 into an older visit at 247 when the first observed low was 250. `f006cd8` adds permanent exported `clockJump:backfillMs=H>L` exclusions [L,H) from earlier new resumes after a recorded reversal, with transaction invalidation and a host regression. Keep detected clock changes under owner review. No evidence establishes unobserved wall changes or device event retention.
+- C12, measurements, possible short supervised stability trial, real-device exclusions, process evidence, post-validation audit, independent readiness review, owner dispositions and final approval remain pending. Build 003 results are historical only. No trial, experimental analysis or 14-day collection.
+
+## 2026-12-26 — Build 004 offline validation on f006cd8
+
+Reproduce from the integration root using the cached JDK, SDK and Gradle home exports in “Offline checks on the candidate” above. These commands succeeded. Host output was compiled locally in ignored app/build. Do not use the prior Build 003 host.
+
+```sh
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugUnitTestKotlin :app:assembleDebug :app:lintDebug
+cpbase="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$(find "$GRADLE_USER_HOME/caches" -name kotlin-stdlib-2.0.21.jar | head -1)"
+host=app/build/validation-host
+for suite in HomeSession LauncherScreen Selection CollectorStorage UsageImport Catalogue CollectorCoordinator CollectorIntegration ReplayReference; do
+  "$JAVA_HOME/bin/java" -XX:-UsePerfData -cp "$cpbase" "com.reflect.launcher.${suite}ChecksKt"
+done
+mkdir -p "$host"
+"$JAVA_HOME/bin/javac" -cp "$cpbase" -d "$host" $(find app/src/test/host -name '*.java')
+"$JAVA_HOME/bin/java" -XX:-UsePerfData -cp "$host:$cpbase" com.reflect.launcher.CatalogueRecoveryChecksKt
+for suite in CollectorPersistenceHost CatalogueRecoveryHost ExportReplayHost; do
+  "$JAVA_HOME/bin/java" -XX:-UsePerfData -cp "$host:$cpbase" "$suite"
+done
+```
+
+- Build succeeded (13 executed, 32 up-to-date). Lint analysis ran, report up-to-date, 0 errors and 14 warnings (11 SetTextI18n, DataExtractionRules, MissingApplicationIcon and UnusedAttribute). Cached SDK warns of missing platform-tools. No JUnit credit.
+- All ten standalone mains and three host mains passed. Synthetic SQLite with Android substitutes included actual transaction rollback, close/reopen and interrupted reconciliation, stale coverage and ties, seven catalogue batches over nine sessions and verified CSV recovery. Replay exercised 43 rows, ten visits, seven taps, four illustrative eligible selections, six frozen distributions, paired whole-day draws, altered future and rejection cases. No Android runtime or Lab analysis.
+- APK `app/build/outputs/apk/debug/app-debug.apk`, 3,242,374 bytes, SHA-256 `0a81e5a010b7ac98bc42416ff987d236e303784290d78750ccca65974a6b4561`. Ran `sha256sum`, cached Build Tools 34 `apksigner verify --verbose`, `aapt2 dump permissions`, `badging`, `xmltree --file AndroidManifest.xml` and `dexdump -d`. V2, one signer, com.reflect.launcher 4/004 min 30 target 35. Only PACKAGE_USAGE_STATS, scoped MAIN+LAUNCHER, backup off, sole exported singleTask HomeActivity, no static receivers/services/providers. DEX spot-check showed hasTarget in tap formatting, component/serial literals only in data class string methods, no host runners. Checked scope, staged diffs and whitespace. No personal data, network, adb or device access.
+- Independent verifier rechecked the corrected hash, signature, manifest, selected JVM/host checks and their own adversarial 247/245 probe. It now returns pending with blank prior and age. No remaining blocker found for supervised C12 only. All 20 C12 and 12 B03 identifiers covered in the revised procedure. Four fenced shell blocks passed bash -n individually. No physical checks claimed.
+- **Next gate** — obtain explicit owner authorization before any device operation. Prioritize per-visit usage coverage, cost and queued tap/exit persistence under long imports, recovery and interruption evidence, then review any remaining validity risks. Stop and quarantine detected reversals. No reboot or physical power button, no OEM kill retry. Keep all exports local. Owner review of the proposed protocol and open decisions, independent review of readiness, additional audit, freeze and separate final collection approval remain required.
 
 ## Append future entries
 
