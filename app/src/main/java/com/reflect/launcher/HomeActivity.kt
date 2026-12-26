@@ -65,8 +65,9 @@ class HomeActivity : Activity() {
 
     override fun onDestroy() {
         probe.record("onDestroy")
-        probe.onBoundaryEvent = null
+        // Unregister while the boundary listener is still attached so any failure gap is persisted.
         probe.unregister()
+        probe.onBoundaryEvent = null
         // Process-scoped coordinator stays alive; Activity.onDestroy never awaits termination.
         coordinator.stopCatalogue()
         screen.close()
@@ -130,11 +131,14 @@ class HomeActivity : Activity() {
 
     private fun launchExportTreePicker() {
         try {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            )
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                // Local-storage hint only; providers may still ignore it.
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
             startActivityForResult(intent, REQUEST_EXPORT_TREE)
         } catch (_: ActivityNotFoundException) {
             screen.updateCollectorStatus("Collector status: export folder picker unavailable.")

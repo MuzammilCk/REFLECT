@@ -10,13 +10,13 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import java.util.TimeZone
 
 internal class ProbeLog(
     private val activity: Activity,
-    var onBoundaryEvent: ((SessionBoundaryEvent) -> Unit)? = null
+    var onBoundaryEvent: ((SessionBoundaryEvent) -> Unit)? = null,
+    private val bootCountProvider: () -> Int? = { null }
 ) {
     // One logger per Activity, constructed on the main thread. Instance IDs restart per process.
     private val instanceId = ++lastInstanceId
@@ -132,9 +132,9 @@ internal class ProbeLog(
         }
     }
 
-    // BOOT_COUNT is optional evidence; never required and never throws.
+    // BOOT_COUNT is optional evidence supplied via non-blocking provider; never throws.
     private fun readBootCount(): Int? = try {
-        Settings.Global.getInt(activity.contentResolver, Settings.Global.BOOT_COUNT)
+        bootCountProvider()
     } catch (_: Exception) {
         null
     }

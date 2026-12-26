@@ -7,8 +7,6 @@ import android.content.pm.LauncherApps
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
-import android.os.UserManager
-import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import java.lang.ref.WeakReference
@@ -19,7 +17,9 @@ import java.util.concurrent.atomic.AtomicLong
 internal class AppLaunch(
     activity: Activity,
     private val processRunId: String = ProbeLog.processRunId,
-    private val onLaunchPersisted: ((LaunchEventRow) -> Unit)? = null
+    private val onLaunchPersisted: ((LaunchEventRow) -> Unit)? = null,
+    private val bootCountProvider: () -> Int? = { null },
+    private val userSerialProvider: (UserHandle) -> Long? = { null }
 ) {
     private val activityRef = WeakReference(activity)
 
@@ -52,7 +52,7 @@ internal class AppLaunch(
         val activity = activityRef.get()
         val target = LaunchTarget(
             componentRef = component.flattenToString(),
-            userSerial = readUserSerial(activity, user)
+            userSerial = readUserSerial(user)
         )
         pendingComponent = component
         pendingSessionKey = sessionKey
@@ -105,7 +105,6 @@ internal class AppLaunch(
             ""
         }
         val userSerial = tap.userSerial?.takeIf { it >= 0L }
-        val activity = activityRef.get()
         val wallMs = result.wallMs
         val timezone = TimeZone.getDefault()
         val launchResult: String
@@ -143,17 +142,15 @@ internal class AppLaunch(
             failureCategory = failureCategory,
             timezoneId = timezone.id,
             utcOffsetMs = timezone.getOffset(wallMs),
-            bootCount = readBootCount(activity)
+            bootCount = readBootCount()
         )
     }
 
-    private fun readBootCount(activity: Activity?): Int? {
-        if (activity == null || activity.isDestroyed) return null
-        return try {
-            Settings.Global.getInt(activity.contentResolver, Settings.Global.BOOT_COUNT)
-        } catch (_: Exception) {
-            null
-        }
+    // BOOT_COUNT is supplied via non-blocking provider; never queries Settings synchronously.
+    private fun readBootCount(): Int? = try {
+        bootCountProvider()
+    } catch (_: Exception) {
+        null
     }
 
     private fun performLaunch(
@@ -187,15 +184,11 @@ internal class AppLaunch(
         }
     }
 
-    private fun readUserSerial(activity: Activity?, user: UserHandle): Long? {
-        if (activity == null || activity.isDestroyed) return null
-        return try {
-            activity.getSystemService(UserManager::class.java)
-                ?.getSerialNumberForUser(user)
-                ?.takeIf { it >= 0L }
-        } catch (_: RuntimeException) {
-            null
-        }
+    // User serial is supplied via non-blocking provider; unknown stays null (@u_unknown).
+    private fun readUserSerial(user: UserHandle): Long? = try {
+        userSerialProvider(user)?.takeIf { it >= 0L }
+    } catch (_: RuntimeException) {
+        null
     }
 
     private fun showFailureFeedback(activity: Activity?, category: LaunchFailureCategory) {

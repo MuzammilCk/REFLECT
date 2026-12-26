@@ -26,6 +26,8 @@ internal data class SelectionRecord(
     val elapsedRealtimeMs: Long,
     val pid: Int,
     val event: String,
+    // componentRef and userSerial stay strictly in memory for local SQLite persistence;
+    // Logcat output must never emit package names, class names, labels, or profile serials.
     val componentRef: String? = null,
     val userSerial: Long? = null,
     val result: LaunchRequestResult? = null
@@ -36,9 +38,8 @@ internal data class SelectionRecord(
             "selectionId=$selectionId sessionId=$sessionToken event=$event"
         return when (event) {
             EVENT_APP_TAP -> {
-                val componentToken = sanitizeLogToken(componentRef ?: UNKNOWN)
-                val userToken = userSerial?.takeIf { it >= 0L }?.toString() ?: UNKNOWN
-                "$base component=$componentToken userSerial=$userToken"
+                val hasTarget = !componentRef.isNullOrBlank() && componentRef != UNKNOWN
+                "$base hasTarget=$hasTarget"
             }
             EVENT_LAUNCH_RESULT -> when (val outcome = result) {
                 LaunchRequestResult.Requested -> "$base result=requested"
@@ -114,7 +115,7 @@ internal class SelectionDispatcher(
 }
 
 internal fun sanitizeLogToken(raw: String): String {
-    if (raw.isEmpty()) return SelectionRecord.UNKNOWN
+    if (raw.isBlank()) return SelectionRecord.UNKNOWN
     return buildString(raw.length) {
         for (ch in raw) {
             if (ch.isWhitespace() || ch == '=' || ch.isISOControl()) {
