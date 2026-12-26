@@ -2,10 +2,10 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3B).
-- Status: **AWAITING_WORKER_HANDOFFS** (Wave 3A integrated; Wave 3B dispatched manually).
-- Next permitted action: Owner dispatches Wave 3B worker (`agent1-w3b`) in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3b-agent1`. Orchestrator integrates Wave 3B, builds/checks the corrected candidate APK + all 8 JVM suites, and submits to Codex for independent reverification against `V01`–`V10`. No Build 004, device testing, or collection authorized.
-- Current gate: Wave 3B integration → fresh Build 003 candidate APK → Codex independent reverification → supervised C12 `B03-01`–`B03-12` validation & owner acceptance.
+- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3 complete; reverification).
+- Status: **AWAITING_VERIFIER**. Corrected Build 003 candidate `e2db87b8b7ceb732835b91f9af0559ca962866cb`, APK SHA-256 `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb`. All 8 standalone JVM suites, lint (`0 errors, 13 warnings`), signature, permissions, and manifest checks passed. No reverification report yet.
+- Next permitted action: Owner dispatches Codex (fresh read-only reverifier) using the assignment below to verify `e2db87b` against `V01`–`V10` and the 4 additional findings. Orchestrator resumes on a real report. No Build 004, C12 testing, or collection authorized.
+- Current gate: Codex independent reverification of corrected Build 003 candidate `e2db87b` → owner supervised C12 `B03-01`–`B03-12` validation & gate acceptance.
 - Collection clock: NOT STARTED.
 
 ### Build 003 — coordination
@@ -314,6 +314,38 @@ Inspect actual code, diffs, APK, lint report, and standalone checks: (1) scope, 
 - **Integrated Wave 3A checks on `6a38b16`:** Offline `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug` passed (`BUILD SUCCESSFUL in 1m 33s`, 11 executed / 16 up-to-date; `:app:assembleDebug` skipped so preserved candidate APK `2ee6e54b...` remains untouched). Fresh `lint-results-debug.txt` (`08:03:03`): `0 errors, 13 warnings`. Six unaffected standalone JVM suites passed: `HomeSessionChecksKt` PASS, `LauncherScreenChecksKt` PASS, `SelectionChecksKt` PASS (11), `CollectorStorageChecksKt` PASS (8), `UsageImportChecksKt` PASS, `CatalogueChecksKt` PASS (9). `CollectorIntegrationChecksKt` awaits Wave 3B read-back update.
 - **Extra `V01` edge case caught during Gate B review:** `CollectorStore.querySessionsForContextReconciliation()` skips `context_status = 'resolved'`, which would miss `Import A → open B → return Home (resolves stale A) → Import B`. Assigned to Wave 3B (`agent1-w3b`) to widen reconciliation by `fromEntryWallMs`.
 - **Wave 3B dispatch:** Contract added at `2eede43749b309a7c0b5d04efa795042c0b46099` (single writer `agent1-w3b`, branch `reflect/build003/agent1-w3b`, worktree `/home/muzammilck/Projects/reflect-worktrees/build003-wave3b-agent1`, verified clean via `cmp`). Prior worktrees remain intact. Stopped at **`AWAITING_WORKER_HANDOFFS`**. Collection clock: **NOT STARTED**.
+
+## 2026-12-26 — Build 003 Wave 3B integrated (`e2db87b`) and awaiting Codex reverification
+
+- **Wave 3B merged `--no-ff` onto `main` at `e2db87b8b7ceb732835b91f9af0559ca962866cb`** (zero conflicts; `agent1-w3b` commits `4977af0 → a6f7450`):
+  - `CollectorStore.kt` (widened `querySessionsForContextReconciliation(fromEntryWallMs)` for `V01` stale-`'resolved'` edge case), `CollectorCoordinatorLogic.kt` (new pure Kotlin), `CollectorCoordinator.kt` (`V01`, `V04`, `V05`, `V07`, `V08`, `V09`, `V10`, `hasSuccessfulOrPartialImport()`, `unverifiedExclusions` gap merge, cached `bootCount`/`userSerial` passed to `CatalogueTracker`), `HomeActivity.kt` (cached providers + `onImportUsageOverlap1h`), `LauncherScreen.kt` (`"Re-import last 1h"`), `CollectorCoordinatorChecks.kt` (new), `CollectorIntegrationChecks.kt` (real UTF-8 read-back parity + `V02`/`V03`/`V08` full-pipeline checks).
+- **Preserved prior APKs (outside Git in conversation `scratch/`):**
+  - Build 002 (`649d579`): `build002-app-debug.apk`, SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd`.
+  - Blocked Build 003 (`ed6d0be`): `build003-ed6d0be-app-debug.apk`, SHA-256 `2ee6e54b9a6612d567dba037eabb81db867700afa1f43c7d6b865cc3a0f15788`.
+- **Integrated checks on `e2db87b`:**
+  - Offline `./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug` → `BUILD SUCCESSFUL in 56s` (`14` executed, `31` up-to-date; pre-existing `platform-tools` cache warning).
+  - Fresh `app/build/reports/lint-results-debug.txt` (`08:18:09`) → `0 errors, 13 warnings` (pre-existing categories only; `0` new warnings).
+  - All **8** standalone JVM suites passed via cached JDK 17: `HomeSessionChecksKt` PASS, `LauncherScreenChecksKt` PASS, `SelectionChecksKt` PASS (11 checks), `CollectorStorageChecksKt` PASS (8 checks), `UsageImportChecksKt` PASS, `CatalogueChecksKt` PASS (9 checks), `CollectorCoordinatorChecksKt` PASS (6 checks), `CollectorIntegrationChecksKt` PASS (9 checks). `:app:testDebugUnitTest` executes `0` JUnit tests (no JUnit dependency).
+  - Corrected Build 003 APK (`app/build/outputs/apk/debug/app-debug.apk`, `3,142,090` bytes, `08:17:33`): SHA-256 `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb`; `apksigner verify --verbose` v2 valid (1 signer); `aapt2 dump permissions` ONLY `android.permission.PACKAGE_USAGE_STATS`; `badging` `com.reflect.launcher`, `versionCode=3`, `versionName=003`, `sdkVersion=30`, `targetSdkVersion=35`, label `REFLECT Data Collector`; `xmltree` `<queries>` `MAIN`+`LAUNCHER` only outside `<application>`, `allowBackup=false`, single exported `singleTask` `HomeActivity` (`enableOnBackInvokedCallback=false`), zero services/static receivers/providers.
+  - Static checks: zero `Settings.Global`/`UserManager`/`getSerialNumberForUser` in `ProbeLog.kt`/`AppLaunch.kt`; zero `component=`/`userSerial=` in `Selection.kt`.
+- **Unrun / limits:** Zero Android runtime, Robolectric, emulator, or C12 tests yet. Note cold-start timing: `cachedBootCount()`/`cachedUserSerial()` return `null` until the first background `refreshDeviceCaches()` finishes (honest unknown, never blocking UI or fabricating `0`). Build 003 `B03-01`–`B03-12` remain `PENDING`. Build 002 `C12-08`–`C12-19`, safety-skipped `C12-20`, `F3`/`F6`/`F7`/`F8`, provisional `F2`, and unverified OEM Recents/SystemUI/permission-dialog IDs remain open for Build 004.
+
+### Fresh independent reverification assignment — corrected Build 003 candidate (PENDING)
+
+Codex read-only reverification of candidate `e2db87b8b7ceb732835b91f9af0559ca962866cb` against blocked Build 003 `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (and closed Build 002 `649d5791b622df12c2b24921abf6d02799beceaa`). APK `app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `e621ac2d5f3cb91a3e7ddc89f1c76df923eb780ba08ef5b20bb3fb0c4b6820cb`.
+
+Re-verify every prior finding (`V01`–`V10` + 4 additional limitations) with adversarial read-only probes:
+- `V01`: stale `'resolved'` `Import A → open B → return Home → Import B` reconciliation, `pendingImport`/`missingUsageAccess`/`noPriorRealApp` updates, `unverifiedExclusions` gap merge, and `hasSuccessfulOrPartialImport()` ignoring failed/denied rows.
+- `V02`: exact repro `(1,100,A), (2,300,B), (3,150,C)` at `atWallMs=200` → `[A, C]`, `okWithGaps`, `outOfOrderFutureBatchExcluded`, zero leak of `B`.
+- `V03`: `skippedEntryCount > 0` (normal + `forceSnapshot=true`) emits `GAP`, zero false `REMOVED`.
+- `V04`: `partial`/`failed`/`permissionDenied` never advance watermark (`status = 'success'` only).
+- `V05`: `queryAllUsageEventsForContext()` unfiltered path + `[300,150]` around `homeEntry=200` → `clockJump`, `prevAppAgeMs=null`.
+- `V06`: `Selection.kt` / compiled DEX contain NO `component=` or `userSerial=` in Logcat `appTap` output while SQLite `launch_events` retains full identity.
+- `V07`: entry-bounded `catalogue_seq` via `reconstructAtWallMsWithStatus` + post-enumeration scan timestamps.
+- `V08`: `CsvExporter.verifyWrittenStream` / `parseRfc4180RecordCount` / `exportAllCsvVerified` reject discarded streams, fabricated 64-zero digests, corrupted bytes, and wire SAF read-back URIs after `Writer` close.
+- `V09`: zero synchronous `Settings`/`UserManager` IPC on UI thread in `ProbeLog`/`AppLaunch`; all SQLite writes routed through `reflect-collector-db` (`submitSync` / `enqueue*`); cold-start `null` cache honesty.
+- `V10`: `"Re-import last 1h"` (`OVERLAP_1H`), 24h incremental cap (`unqueriedGap`), and `B03-01`–`B03-12` / Steps 1–8 alignment (`15/15` `bash -n`, `EXTRA_LOCAL_ONLY` hint + local-only procedure warning, `probe.unregister()` before clearing `onBoundaryEvent`).
+- Check APK hash, v2 signature, permissions, badging, `xmltree`, fresh lint (`0 errors, 13 warnings`), all 8 standalone JVM suites, scope/zero new deps, privacy, and clean worktrees. No edits, commits, APK overwrites, device commands, network, or raw capture reads. Return severity, file/line, evidence, unrun checks, and supervised C12 readiness verdict.
 
 ## Append future entries
 
