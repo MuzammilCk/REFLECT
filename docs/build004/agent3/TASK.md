@@ -26,4 +26,4 @@ All other code and records are read-only. Use CollectorSchema, CsvExporter, Coll
 
 ## Progress
 
-Assigned for manual dispatch. No work or results reported yet.
+Lead incorporated the uncommitted worker 3 draft at db5d343, completed the replay host and corrected the hand-computed historical rank in 22131a9. See STATE for exact synthetic evidence. No separate worker handoff or experimental analysis.

@@ -32,4 +32,4 @@ Read-only dependencies include CollectorCoordinatorLogic, CollectorStore, Collec
 
 ## Progress
 
-Assigned for manual dispatch. No work or results reported yet.
+Lead incorporated the uncommitted worker 1 draft at db5d343 and completed boot/recovery checks at 22131a9 and 129ffdd. The latter also repairs a wall rollback after a delta. See STATE for integrated evidence. No separate worker handoff or on-device proof.

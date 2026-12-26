@@ -30,4 +30,4 @@ Run `UsageImportChecksKt`, `CollectorStorageChecksKt`, `CollectorCoordinatorChec
 
 ## Progress
 
-Assigned for manual dispatch. No work or results reported yet.
+Lead incorporated the uncommitted worker 2 draft at db5d343. Direct continuation at 22131a9 and 129ffdd changed import cadence, coverage and rollback handling and added persistence tests. See STATE for integrated evidence. No separate worker handoff or abrupt-death proof.
