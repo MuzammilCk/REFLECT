@@ -2,9 +2,30 @@
 
 ## Active build — sole authorization record
 
-- **Build 004 — System Validation** authorized by the owner on 2026-12-26. Gate A planning on `main`. Codex orchestrates and integrates under AGENTS.md. The prior implementation exception has expired.
+- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **AWAITING_WORKER_HANDOFFS** on `main`. Codex orchestrates and integrates under AGENTS.md. The prior implementation exception has expired.
 - **Mandatory before collection** — recover historical catalogue linkage for later entries after reboot or unknown boot identity. Preserve uncertain earlier gaps and prove zero future leakage using exported evidence.
 - **Experiment 001 collection is NOT STARTED.** No device operations during kickoff. The implementation and schemas remain provisional pending validation, independent review and owner approval. Only explicit final owner approval can start the 14-day clock.
+
+### Build 004 — Gate A
+
+All four assignments are ready for manual dispatch. The common prerequisite is owner closure `3dfb375b4d8d1f3b160b865817fa141cfc65c920`. The coordination baseline is its direct child containing this block and the four contracts. No worker launched by Codex, no candidate, no verifier yet.
+
+| Worker and scope | Contract | Branch | Absolute worktree |
+|---|---|---|---|
+| 1 · Catalogue recovery and Build 004 identity | `docs/build004/agent1/TASK.md` | `reflect/build004/agent1` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent1` |
+| 2 · Event ordering, persistence and recovery | `docs/build004/agent2/TASK.md` | `reflect/build004/agent2` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent2` |
+| 3 · Synthetic export and chronological replay | `docs/build004/agent3/TASK.md` | `reflect/build004/agent3` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent3` |
+| 4 · C12 validation, resource measurements and readiness | `docs/build004/agent4/TASK.md` | `reflect/build004/agent4` | `/home/muzammilck/Projects/reflect-worktrees/build004-agent4` |
+
+**Dependencies.** Parallel work against existing Build 003 interfaces. Workers 1 and 2 own disjoint production slices. Worker 3 uses the existing five exports and host API, independently of proposed fixes. Worker 4 owns procedure and evidence design only. Review local commits against each allowlist, integrate 1 → 2 → 3 → 4. Cross-slice replay and recovery must pass on the integrated candidate. Route any necessary additional implementation through new worker handoffs. No advance on partial handoffs.
+
+**Shared dispatch rules.** Each worker reads this file, AGENTS.md, spec, context and its task first. Work only on the named local branch in its sibling worktree. Only enumerated paths are writable. Use synthetic inputs and cached tools offline. No device, adb, network, personal captures or exports, APK assembly, new dependencies, manifest changes, polling, collection, prediction UI or Lab implementation. No change to shared controls, prior records, frozen semantics or other branches. Flag unresolved policy or interface needs to the orchestrator before changing scope. Keep Schema v1 and all five headers compatible. Document any new meaning in existing exported fields for owner review. Never hide timing or eligibility evidence in private state.
+
+**Offline checks for workers 1–3.** From the assigned root use `CACHE="$HOME/.cache/reflect-build001"` then `export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"`. Run `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugUnitTestKotlin` and the assigned standalone mains via cached Java 17. Use the classpath and host instructions under Build 003 “Offline checks on the candidate” with **fresh worker-local** `host` output in ignored `app/build/` when needed. Compile host sources from the assigned tree. Do not reuse the Build 003 compiled host. JUnit runs zero tests here.
+
+**Return.** Run `git diff --check`, inspect staged names, contents and `git diff --cached --check` for scope and privacy. Commit locally. Record actual commands, results, unrun checks, limitations and substantive commit IDs in your own TASK.md, then commit that handoff. Report exact branch, final SHA, commits, paths, evidence and clean status. Mark only ready for integration or blocked. No merge, push, cleanup or self-approval.
+
+**Collection gate.** After integration, check the new build, offline suites, synthetic replay, APK and privacy once on the exact candidate. Obtain fresh independent read-only verification before owner-supervised C12 work. Review actual evidence with the owner, resolve outstanding validity risks and document any remaining exceptions. Require independent and owner review of readiness, approved protocols and frozen implementation, schema and evaluation decisions (agent 4 checklist). No collection on the basis of a compile, synthetic result or worker recommendation.
 
 ### Build 003 — archived coordination
 
