@@ -106,6 +106,9 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
     )
     // Home entry at 200 after Import A resolves stale A as 'resolved'.
     val initialResolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = 200L,
         allEvents = importA,
         usageAccessGranted = true,
@@ -151,6 +154,9 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
         usageRow("imp:run-1:2", 0, 180L, "com.example.b", ".B")
     )
     val reconciledB = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = staleSession.entryWallMs,
         allEvents = allEventsAfterB,
         usageAccessGranted = true,
@@ -169,16 +175,7 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
     ) { "V01: expected stale 'resolved' A -> B reconciliation update, got $update" }
 
     // Idempotency: once updated to B with unverifiedExclusions merged, no redundant write occurs.
-    val updatedRow = staleSession.copy(
-        prevAppId = update!!.prevAppId,
-        prevAppPackage = update.prevAppPackage,
-        prevAppClass = update.prevAppClass,
-        prevAppEventWallMs = update.prevAppEventWallMs,
-        prevAppAgeMs = update.prevAppAgeMs,
-        contextStatus = update.contextStatus,
-        exclusionPolicyVersion = update.exclusionPolicyVersion,
-        gapFlag = update.gapFlagToMerge ?: staleSession.gapFlag,
-    )
+    val updatedRow = checkNotNull(update)
     requireCheck(CollectorCoordinatorLogic.computeSessionContextUpdate(updatedRow, reconciledB) == null) {
         "Expected null update when session already matches resolved context and gap flags"
     }
@@ -187,7 +184,7 @@ private fun checkV01StaleResolvedAndPendingReconciliation() {
     val missingGapRow = updatedRow.copy(gapFlag = "screenOffWithoutLockEvidence")
     val gapOnlyUpdate = CollectorCoordinatorLogic.computeSessionContextUpdate(missingGapRow, reconciledB)
     requireCheck(
-        gapOnlyUpdate != null && gapOnlyUpdate.gapFlagToMerge == CollectorCoordinatorLogic.GAP_UNVERIFIED_EXCLUSIONS
+        gapOnlyUpdate?.gapFlag == "screenOffWithoutLockEvidence,unverifiedExclusions,catalogueTimeUncertain"
     ) { "Expected unverifiedExclusions gap-only merge, got $gapOnlyUpdate" }
 
     // pendingImport, missingUsageAccess, noPriorRealApp, and null all reconcile to resolved.
@@ -267,6 +264,9 @@ private fun checkV05UnfilteredClockJumpAroundHomeEntry() {
     ).map(CollectorCoordinatorLogic::toUsageEventRecord)
 
     val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = 200L,
         allEvents = unfilteredEvents,
         usageAccessGranted = true,
@@ -305,6 +305,9 @@ private fun checkV07AndV02EntryBoundedCatalogueSeq() {
         catalogueRow(seq = 4L, effectiveWallMs = 500L, pkg = "com.example.d", label = "D"),
     )
     val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
@@ -386,27 +389,62 @@ private fun checkV10Overlap1hAnd24hCapUnqueriedGap() {
 
 private fun checkUnverifiedExclusionsGapFlag() {
     val withUnverified = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
         importAvailable = true,
         policy = UsageImportLogic.ExclusionPolicy(),
-        catalogueHistory = emptyList(),
+        catalogueHistory = listOf(catalogueRow(1, 100, "A", "A")),
     )
     requireCheck(withUnverified.gapFlagToMerge == CollectorCoordinatorLogic.GAP_UNVERIFIED_EXCLUSIONS) {
         "Expected gapFlagToMerge=unverifiedExclusions when policy has unverified targets, got ${withUnverified.gapFlagToMerge}"
     }
 
     val verifiedOnly = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryElapsedRealtimeMs = 200L,
+        entryBootCount = 7,
+        clockJumpWindows = emptyList(),
         entryWallMs = 200L,
         allEvents = emptyList(),
         usageAccessGranted = true,
         importAvailable = true,
         policy = UsageImportLogic.ExclusionPolicy(unverifiedExclusionTargets = emptyList()),
-        catalogueHistory = emptyList(),
+        catalogueHistory = listOf(catalogueRow(1, 100, "A", "A")),
     )
     requireCheck(verifiedOnly.gapFlagToMerge == null) {
         "Expected null gapFlagToMerge when policy has no unverified targets, got ${verifiedOnly.gapFlagToMerge}"
+    }
+}
+
+private fun checkRollbackAndUnknownCatalogueTime() {
+    val first = catalogueRow(1, 100, "A", "A")
+    val later = catalogueRow(2, 150, "B", "B").copy(effectiveElapsedRealtimeMs = 300)
+    fun resolve(rows: List<CatalogueEntryRecord>, boot: Int? = 7) =
+        CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+            entryWallMs = 200, entryElapsedRealtimeMs = 200, entryBootCount = boot,
+            clockJumpWindows = emptyList(), allEvents = emptyList(),
+            usageAccessGranted = true, importAvailable = true, catalogueHistory = rows
+        )
+
+    val history = listOf(first, later)
+    check(CatalogueLogic.reconstructAtWallMsWithStatus(history, 200).targetSeq == 2L)
+    check(resolve(history).catalogueSeq == 1L)
+    check(CatalogueLogic.reconstructForEntry(history, 200, 200, 7)!!.candidates.map { it.packageName } == listOf("A"))
+    val stale = sessionRow("run:1", 200, catalogueSeq = 2, gapFlag = "receiverDetached")
+    check(CollectorCoordinatorLogic.computeSessionContextUpdate(stale, resolve(history))!!.catalogueSeq == 1L)
+    for (uncertain in listOf(
+        resolve(history, null), resolve(history, 8), resolve(listOf(first.copy(bootCount = null))),
+        resolve(listOf(first, later.copy(bootCount = 8))), resolve(listOf(later)),
+        resolve(listOf(first.copy(effectiveElapsedRealtimeMs = -1))), resolve(emptyList()),
+        resolve(listOf(first.copy(effectiveWallMs = 300), later.copy(effectiveElapsedRealtimeMs = 190)))
+    )) {
+        val cleared = checkNotNull(CollectorCoordinatorLogic.computeSessionContextUpdate(stale, uncertain))
+        check(cleared.catalogueSeq == null)
+        check(cleared.gapFlag == "receiverDetached,unverifiedExclusions,catalogueTimeUncertain")
+        check(CollectorCoordinatorLogic.computeSessionContextUpdate(cleared, uncertain) == null)
     }
 }
 
@@ -417,7 +455,8 @@ fun runCollectorCoordinatorChecks(): Int {
     checkV07AndV02EntryBoundedCatalogueSeq()
     checkV10Overlap1hAnd24hCapUnqueriedGap()
     checkUnverifiedExclusionsGapFlag()
-    return 6
+    checkRollbackAndUnknownCatalogueTime()
+    return 7
 }
 
 fun main() {

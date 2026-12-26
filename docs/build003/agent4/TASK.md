@@ -83,21 +83,21 @@ Before committing, stage only assigned paths; inspect `git diff --cached --name-
 
 ## Build 003 supervised C12 validation checklist (`B03-01`–`B03-12`)
 
-Run only after Wave 2 wiring, independent verification, and owner authorization. Keep all raw logs and exported CSVs local outside Git (`chmod 700` dir, `600` files). Avoid the non-functional physical power button; use the Realme software screen-lock shortcut and double-tap wake. Do **not** start Experiment 001 collection.
+Run only after fresh independent review of the final corrected Build 003 candidate and explicit owner authorization. Keep all raw logs and exported CSVs local outside Git (`chmod 700` dir, `600` files). Avoid the non-functional physical power button; use the Realme software screen-lock shortcut and double-tap wake. Do **not** start Experiment 001 collection.
 
 | ID | Status | Check and expected evidence |
 |---|---|---|
-| B03-01 | PENDING | **Usage access denied flow:** Leave Usage access OFF in `ACTION_USAGE_ACCESS_SETTINGS`; run on-demand import. Expect `import_log` row with `status = permissionDenied`, `raw_count = 0`, explicit `gap_notes`; context resolves `missingUsageAccess`; no crash or fabricated previous app. |
+| B03-01 | PENDING | **Usage access denied flow:** Leave Usage access OFF in `ACTION_USAGE_ACCESS_SETTINGS`; run on-demand import. Expect `import_log` row with `status = permissionDenied`, `raw_count = 0`, explicit `gap_notes`; a new Home entry while access is denied records `missingUsageAccess` even before any usable import. Use the local-only destination and read-back checks in B03-09 before granting access to check that row, since a later successful or partial import can reconcile it. With access granted and no usable import yet, expect `pendingImport`. No crash or fabricated previous app. |
 | B03-02 | PENDING | **Usage access grant & on-demand import:** Manually grant Usage access via `ACTION_USAGE_ACCESS_SETTINGS` and trigger `"Import usage events"`. Expect `status = success` (or `partial` with note), `raw_count == inserted_count + deduplicated_count`, and `event_elapsed_realtime_ms` strictly `NULL` (empty CSV field) for every historical event. Confirm `partial`, `failed`, and `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it). |
-| B03-03 | PENDING | **Overlapping deduplication & missing-interval gaps:** Tap the explicit `"Re-import last 1h"` button for controlled overlapping deduplication verification and confirm `deduplicated_count > 0`, no duplicate `dedup_key`s, and `raw == inserted + deduplicated`. Confirm `partial`, `failed`, and `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it). For unqueried gaps, note honestly that each incremental import window is capped at `24h` — an unqueried interval >24h elapsed produces an explicit `unqueriedGap` note (no false completeness claim), supplemented by JVM gap checks (there is no separate manual gap-injection trigger). |
-| B03-04 | PENDING | **Initial catalogue capture (`INITIAL`):** Run the first catalogue scan on C12. Confirm `catalogue_history` records `INITIAL` rows (`is_launchable = 1`, `catalogue_seq = 1`) in deterministic order and Logcat contains zero app lists, package names, class names, app labels, profile serials, or `component=`/`userSerial=` fields. |
+| B03-03 | PENDING | **Overlapping deduplication & missing-interval gaps:** After B03-02 has actually inserted events from within the last hour, tap the explicit `"Re-import last 1h"` button for controlled overlapping deduplication verification and confirm `deduplicated_count > 0`, no duplicate `dedup_key`s, and `raw == inserted + deduplicated`. Confirm `partial`, `failed`, and `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it). A successful one-hour import also advances the cursor. An incremental import more than 24h after the last success caps the queried interval at 24h and records `unqueriedGap` (no false completeness claim), supplemented by JVM gap checks (there is no separate manual gap-injection trigger). |
+| B03-04 | PENDING | **Initial catalogue capture (`INITIAL`):** Check the automatic scan from the first Home start on a clean installation. If an earlier GAP exists, report it and the actual first successful sequence. Confirm `catalogue_history` records `INITIAL` rows (`is_launchable = 1`, `catalogue_seq = 1` if no earlier GAP) in deterministic order and fresh ReflectHome diagnostics contain zero app lists, package names, class names, app labels, profile serials, or `component=`/`userSerial=` fields. |
 | B03-05 | PENDING | **Catalogue install/update/remove deltas & no-op:** Using a harmless test app (or clearly marked safe alternative — never edit/remove personal daily apps), verify `ADDED`, `UPDATED` (label rename), `REMOVED` (`is_launchable = 0`), and unchanged no-op scan (no spurious `catalogue_seq` bump). If a profile read fails, verify `GAP` is recorded and zero apps are falsely marked `REMOVED`. |
 | B03-06 | PENDING | **Duplicate-label & profile identity check:** Note whether secondary/cloned profiles or duplicate labels exist on this C12. Confirm distinct `app_id` (`package/class@u<serial>` or `@u_unknown`, never `UserHandle.toString()`/`hashCode()`), `profileSerialUnknown` when serial unavailable, and `missingLabel` fallback when label is blank. |
-| B03-07 | PENDING | **Previous-app context, post-import reconciliation & verified exclusions:** Open `<target-A>`, return Home, and tap `"Import usage events"`. Confirm **post-import context reconciliation**: the earlier Home session row is updated with `<target-A>` (`prev_app_id`, `prev_app_package`, `prev_app_class`, and `prev_app_age_ms` — not left stuck at stale context or `pendingImport`; note `user_serial` is absent in `UsageEvents`). Confirm `com.reflect.launcher` and stock Home `com.oppo.launcher/.Launcher` are excluded and never substituted. |
-| B03-08 | PENDING | **Lock/unlock persistence & OEM component capture:** Lock with Realme software shortcut and wake with double-tap into Home; confirm prior real app persists with updated `prev_app_age_ms` (or `NULL` with `clockJump` if negative). Capture **actual** Recents, SystemUI, and permission-dialog component IDs from local C12 evidence without guessing; note `unverifiedExclusions` / `EXCLUSION_POLICY_VERSION = "1"`. |
-| B03-09 | PENDING | **Manual SAF CSV export (all 5 files), local-storage-only destination & read-back parity:** Manually export `usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, and `import_log.csv` via SAF into a **local-storage-only** private directory outside Git (note: `EXTRA_LOCAL_ONLY` is only a picker hint to providers, **not** an enforcement guarantee — verify the chosen destination is local on-device storage, never cloud/sync). Confirm the exporter re-reads the actual written SAF bytes for RFC-4180 record-count and SHA-256 verification (`parity=true` verifies actual written SAF contents, not intended buffer text). Confirm no network/upload activity and no raw files staged or committed. |
-| B03-10 | PENDING | **CSV quoting, null discipline & read-back DB-vs-CSV parity:** Verify exact §7 headers, schema version `"1"` / export format version `"1"`, RFC-4180 quoting for commas/quotes/newlines/Unicode labels (preserved verbatim), empty unquoted fields for all `NULL`s (`event_elapsed_realtime_ms`, unknown `user_serial`, `GAP.is_launchable`, nullable `exit_*` and `session_id`), and exact DB-vs-CSV parity across all 5 files via actual written SAF file read-back (RFC-4180 record count + SHA-256 match, not intended buffer text or `wc -l`). |
-| B03-11 | PENDING | **Process-kill / fresh-PID durable ID uniqueness:** Record PID `P1` and `processRunId` `R1`; while Settings is foreground, run safe `am kill com.reflect.launcher`, return Home, and confirm `P2 != P1` and `R2 != R1`. Verify no ID collision across `session_id`/`selection_id`/`import_batch_id` and no fabricated `Exit` for `P1`. |
+| B03-07 | PENDING | **Previous-app context, post-import reconciliation & verified exclusions:** Open `<target-A>`, return Home, and tap `"Import usage events"`. Confirm **post-import context reconciliation**: the earlier Home session row is updated with `<target-A>` (`prev_app_id`, `prev_app_package`, `prev_app_class`, and `prev_app_age_ms` — not left stuck at stale context or `pendingImport`; note `user_serial` is absent in `UsageEvents`). For a recorded backward step `clockJump:backwardMs=H>L` in a successful or partial import, entries with `L <= entry_wall_ms < H` must have `clockJump` and empty age after reconciliation, even on a deduplicating retry. Do not change device clocks to induce a jump. Confirm `com.reflect.launcher` and stock Home `com.oppo.launcher/.Launcher` are excluded and never substituted. |
+| B03-08 | PENDING | **Lock/unlock persistence & OEM component capture:** Lock with Realme software shortcut and wake with double-tap into Home; confirm prior real app persists with updated `prev_app_age_ms` (or `NULL` with `clockJump` if negative). If exposed in local usage exports, identify actual Recents, SystemUI, and permission-dialog component IDs. Mark others unverified without guessing and note `unverifiedExclusions` / `EXCLUSION_POLICY_VERSION = "1"`. |
+| B03-09 | PENDING | **Manual SAF CSV export (all 5 files), local-storage-only destination & read-back parity:** Manually export `usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, and `import_log.csv` via SAF into a **local-storage-only** private directory outside Git (note: `EXTRA_LOCAL_ONLY` is only a picker hint to providers, **not** an enforcement guarantee — verify the chosen destination is local on-device storage, never cloud/sync). Confirm the exporter re-reads the actual written SAF bytes for RFC-4180 record-count and SHA-256 verification (the status ends in `verified=true` only after successful read-back). Confirm no network/upload activity and no raw files staged or committed. |
+| B03-10 | PENDING | **CSV quoting, null discipline & read-back DB-vs-CSV parity:** Verify the five Schema v1 headers for §7, schema version `"1"` / export format version `"1"`, RFC-4180 quoting for commas/quotes/newlines/Unicode labels (preserved verbatim), empty unquoted fields for all `NULL`s (`event_elapsed_realtime_ms`, unknown `user_serial`, `GAP.is_launchable`, nullable `exit_*` and `session_id`), and exact DB-vs-CSV parity across all 5 files via actual written SAF file read-back (RFC-4180 record count + SHA-256 match, not intended buffer text or `wc -l`). Validate catalogue links using whole batches bounded by both entry clocks on the same known boot. Missing or incomparable evidence requires empty `catalogue_seq` and `catalogueTimeUncertain` in `gap_flag`. A later scan cannot backfill a session after wall-clock rollback. |
+| B03-11 | PENDING | **Process-kill / fresh-PID durable ID uniqueness:** Record PID `P1` and `processRunId` `R1`; while Settings is foreground, run safe `am kill com.reflect.launcher`, return Home, and confirm `P2 != P1` and `R2 != R1`. Verify uniqueness across restarts within each of `session_id`, `selection_id` and `import_batch_id` (session and selection sequences use separate namespaces) and no fabricated `Exit` for `P1`. |
 | B03-12 | PENDING | **Manifest audit & Step 8 shutdown:** Inspect the built APK (`aapt2 dump permissions`, `xmltree`, `badging`) confirming only `PACKAGE_USAGE_STATS` and targeted `MAIN`+`LAUNCHER` `<queries>` (zero network, storage, accessibility, or notification permissions; zero services/static receivers). Restore `com.oppo.launcher/.Launcher` via `HOME_SETTINGS`, confirm visually + repeated resolver checks, verify remote `pidof` exit `1` / empty output with completion marker, and stop any local capture. |
 
 - **Carryover from Build 002 (tracked for Build 004):** Unexecuted Build 002 checks `C12-08`–`C12-19` (rapid double-tap, launch failure, zero-selection visit, repeated Home/focus flicker, software lock/unlock, rotation `instanceId`/`isChangingConfigurations`, Recents from Home/other app, notification shade/launch, direct switch, `am kill`, 3-button nav mode) and **safety-skipped `C12-20`** (reboot test skipped due to broken physical power button — avoid reboot tests!) remain open for Build 004 and are not marked passed here.
@@ -177,7 +177,7 @@ Syntax-check every fenced shell block in the new procedure with `bash -n` (do no
 
 ### Build 003 supervised C12 owner procedure (PENDING)
 
-> **STOP — PREREQUISITES:** Run only **after** Wave 2 integration (`agent1-w2` + `agent4-w2`), all 7 standalone JVM suites passing, fresh independent verifier review of the Build 003 candidate commit and APK, and explicit owner authorization. Keep USB connected throughout. Never leave REFLECT as the everyday launcher. **Physical power button is broken:** use Realme's software screen-lock shortcut and double-tap wake; do **NOT** run reboot tests (`C12-20` stays skipped for safety). Collection clock remains **NOT STARTED**.
+> **STOP — PREREQUISITES:** Run only **after** final Build 003 integration, all 8 standalone JVM suites and the host SQLite regression passing, fresh independent non-Codex review of the exact candidate commit and APK, and explicit owner authorization. Keep USB connected throughout. Never leave REFLECT as the everyday launcher. **Physical power button is broken:** use Realme's software screen-lock shortcut and double-tap wake; do **NOT** run reboot tests (`C12-20` stays skipped for safety). Collection clock remains **NOT STARTED**.
 
 #### Step 1 · Verify authorized device and stock Home
 
@@ -212,7 +212,7 @@ Verify **every** item before installing:
 - `sha256sum` matches `EXPECTED_SHA256` verbatim.
 - `apksigner verify --verbose` passes v2 signature verification.
 - `aapt2 dump permissions` lists **only** `android.permission.PACKAGE_USAGE_STATS` — zero network, storage, accessibility, notification, or broad package-visibility (`QUERY_ALL_PACKAGES`) permissions.
-- `aapt2 dump xmltree` shows `<queries>` outside `<application>` containing **only** `MAIN` + `LAUNCHER`, a single exported `singleTask` `HomeActivity` (`MAIN` + `HOME` + `DEFAULT`), and **zero** services or static broadcast receivers.
+- `aapt2 dump xmltree` shows `<queries>` outside `<application>` containing **only** `MAIN` + `LAUNCHER`, `allowBackup=false`, a single exported `singleTask` `HomeActivity` (`MAIN` + `HOME` + `DEFAULT`), and **zero** services, static broadcast receivers or providers.
 - `aapt2 dump badging` confirms `com.reflect.launcher`, `versionCode='3'`, `versionName='003'`, and label `REFLECT Data Collector`.
 
 Install/update only while **stock Home** is active:
@@ -222,7 +222,7 @@ adb install -r "$APK" &&
   adb shell dumpsys package com.reflect.launcher | grep -m2 -E 'versionCode=|versionName='
 ```
 
-Stop immediately on signature mismatch, downgrade error, unexpected permission/component, or install failure. Never uninstall while REFLECT is default Home.
+Stop immediately on signature mismatch, downgrade error, unexpected permission/component, or install failure. Never uninstall while REFLECT is default Home. An update can preserve data. If earlier Build 003 rows exist, flag the affected clean-start checks as inconclusive and preserve the existing data.
 
 #### Step 3 · Prove external ADB recovery BEFORE switching Home
 
@@ -236,7 +236,7 @@ Confirm the Home picker opens visually and lists the verified stock Home compone
 adb shell am start -a android.settings.SETTINGS
 ```
 
-Record the working command and tap path in `notes.txt`. Leave **stock Home** selected, press Home, and confirm stock Home both **visually** and via repeated resolver checks (Build 002 observed temporary Realme UI resolver lag after switching — do not treat a single stale read as ground truth, wait briefly and re-verify). Do **not** switch to REFLECT until external recovery is confirmed.
+Record the working command and tap path in `notes.txt` when created in Step 4. Leave **stock Home** selected, press Home, and confirm stock Home both **visually** and via repeated resolver checks (Build 002 observed temporary Realme UI resolver lag after switching — do not treat a single stale read as ground truth, wait briefly and re-verify). Do **not** switch to REFLECT until external recovery is confirmed.
 
 #### Step 4 · Create privacy-safe local capture directory outside Git
 
@@ -262,9 +262,9 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 
 Smoke-check before running scenarios:
 1. Fixed alphabetical app list renders cleanly and scrolls smoothly; recovery controls stay reachable (including while loading).
-2. Collector controls appear (Usage access Settings route, manual Import, SAF CSV export, non-sensitive summary counts).
+2. Collector controls appear (Usage access Settings route, manual Import, `Re-import last 1h`, SAF CSV export, non-sensitive summary counts).
 3. Back stays on Home with recovery reachable and does not crash or emit `appTap`/`launchResult`.
-4. Check the last 20 lines of `$trace_dir/reflect-home-build003.log` locally: confirm fresh `ReflectHome` lines appear with expected fields (`changingConfigurations` / `isFinishing` on `onStop`/`onDestroy`) and that **`event=appTap` in Logcat emits NO `component=`, `userSerial=`, package name, class name, app label, or profile serial** (full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`). Confirm zero app lists, package names, class names, labels, or profile serials appear anywhere in Logcat.
+4. Check fresh Build 003 lines in `$trace_dir/reflect-home-build003.log` locally, repeating after the first explicit app-row tap in B03-07: confirm fresh `ReflectHome` lines appear with expected fields (`changingConfigurations` / `isFinishing` on `onStop`/`onDestroy`) and that **`event=appTap` in Logcat emits NO `component=`, `userSerial=`, package name, class name, app label, or profile serial** (full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`). Confirm zero app lists, package names, class names, labels, or profile serials appear in the fresh ReflectHome diagnostics.
 
 Stop immediately and execute Step 8 if Home is blank, frozen, crashing, recovery fails, or Logcat leaks app inventory.
 
@@ -275,8 +275,8 @@ Use the `B03-01`–`B03-12` checklist earlier in this `TASK.md` (all currently `
 Key Build 003 C12 rules:
 - **Software lock only (`B03-08`):** Use the Realme software screen-lock shortcut and double-tap wake. Do **not** press the broken physical power button or run reboot tests.
 - **Harmless catalogue checks (`B03-05`):** Never edit or uninstall personal daily apps to trigger deltas.
-- **OEM component IDs (`B03-08`):** Capture **actual** Recents, SystemUI, and permission-dialog component IDs locally from your C12 evidence without guessing, noting `unverifiedExclusions` / `EXCLUSION_POLICY_VERSION = "1"`.
-- **SAF CSV export & local read-back parity check (`B03-09`, `B03-10`):** Choose a **local-storage-only** SAF destination outside Git and cloud-sync folders (`EXTRA_LOCAL_ONLY` is a provider hint only, **not** an enforcement guarantee). Save all 5 CSVs (`usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, `import_log.csv`) (`chmod 700` dir, `600` files). Exporter `parity=true` re-reads the actual written SAF bytes for RFC-4180 record count + SHA-256 verification (not intended buffer text). When double-checking locally, use a proper RFC-4180 parser such as Python's `csv.reader` and SHA-256 — never `wc -l`, because embedded newlines inside quoted fields span multiple lines.
+- **OEM component IDs (`B03-08`):** Use only IDs evidenced in the local usage exports. Keep absent components unverified, noting `unverifiedExclusions` / `EXCLUSION_POLICY_VERSION = "1"`.
+- **SAF CSV export & local read-back parity check (`B03-09`, `B03-10`):** Choose a **local-storage-only** SAF destination outside Git and cloud-sync folders (`EXTRA_LOCAL_ONLY` is a provider hint only, **not** an enforcement guarantee). Save all 5 CSVs (`usage_events.csv`, `home_sessions.csv`, `launch_events.csv`, `catalogue_history.csv`, `import_log.csv`) (`chmod 700` dir, `600` files). Expect `lastExport=ok files=5 rows=<count> verified=true` only after read-back of actual SAF bytes for RFC-4180 record counts and SHA-256. Compare against the export snapshot, since returning Home can add another session. If subfolder creation failed, file names have the common `reflect-export-<wallMs>-` prefix. For every export, including the early B03-01 check, apply this local-only rule. When double-checking locally, use a proper RFC-4180 parser such as Python's `csv.reader` and SHA-256 — never `wc -l`, because embedded newlines inside quoted fields span multiple lines.
 - **Safe process-kill command (`B03-11` — run ONLY while Settings is foreground, NEVER while REFLECT is visible on screen):**
 
 ```sh
@@ -285,11 +285,13 @@ adb shell pidof com.reflect.launcher &&
   adb shell pidof com.reflect.launcher
 ```
 
-Expect the second `pidof` after `am kill` to be empty / exit `1` (background process killed cleanly). Press Home to return to REFLECT, then confirm a new PID (`P2 != P1`) and distinct `processRunId` (`R2 != R1`):
+Check the second `pidof` after `am kill` for empty output and exit `1`. Treat transport errors, an unchanged PID or unavailable evidence as inconclusive. Press Home to return to REFLECT, then confirm a new PID (`P2 != P1`) and distinct `processRunId` (`R2 != R1`):
 
 ```sh
 adb shell pidof com.reflect.launcher
 ```
+
+- After restart, make a fresh supervised selection, import and local export to compare IDs within each table. Do not count a requested kill as proof of restart.
 
 - **Build 002 carryover (tracked for Build 004, NOT marked passed by Build 003):** Unexecuted Build 002 scenarios `C12-08`–`C12-19` and safety-skipped `C12-20` (reboot test skipped due to broken physical power button) remain open for Build 004.
 
@@ -300,7 +302,7 @@ Stop immediately and run Step 8 if **any** occur:
 - Unexpected Home resolver component after switching.
 - `appTap`/`launchResult` fires for collector buttons, recovery buttons, Back, scrolling, Recents, or notifications.
 - Unexpected permission prompt (network, storage, accessibility, notifications) — only manual Usage access (`ACTION_USAGE_ACCESS_SETTINGS`) is expected when you explicitly open it.
-- Any app list, package name, class name, app label, profile serial, or `component=`/`userSerial=` field appears in Logcat (including on `event=appTap`, which must emit **no** `component=`, `userSerial=`, package/class name, label, or profile serial; full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`).
+- Any app list, package name, class name, app label, profile serial, or `component=`/`userSerial=` field appears in new ReflectHome Logcat lines (including on `event=appTap`, which must emit **no** `component=`, `userSerial=`, package/class name, label, or profile serial; full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`).
 - USB disconnect while REFLECT is Home (use Settings via shade or reconnect/reauthorize ADB to restore stock Home).
 
 #### Step 8 · Restore stock Home, verify shutdown, and secure local files
@@ -341,7 +343,7 @@ REFLECT Build 003 — Supervised C12 Report (non-sensitive summary)
 - Device / OS / API / RAM / nav mode: RMX2189 / <android> / API <api> / <ram> / <gesture|3-button>
 - Stock Home restored (visual + repeated resolver): YES | NO
 - Shutdown confirmed (REMOTE_PIDOF_STATUS=1 + completion marker): YES | NO
-- Manifest audit (PACKAGE_USAGE_STATS only + MAIN+LAUNCHER queries; 0 services/receivers): PASS | FAIL
+- Manifest audit (PACKAGE_USAGE_STATS only + MAIN+LAUNCHER queries, allowBackup=false, 0 services/receivers/providers): PASS | FAIL
 - Schema / export format / exclusion policy versions: 1 / 1 / 1
 - Usage import batch counts (raw / inserted / deduplicated / gap present): <raw> / <ins> / <dedup> / <Y|N>
 - Summary row counts (usage_events / home_sessions / launch_events / catalogue_history / import_log / session_gaps): <u / s / l / c / i / g>
@@ -412,7 +414,7 @@ REFLECT Build 003 — Supervised C12 Report (non-sensitive summary)
    - **`V06`:** State explicitly in `Step 5` and `Step 7` that `event=appTap` in Logcat emits **no** `component=`, `userSerial=`, package name, class name, app label, or profile serial (full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`).
    - **`V01`:** Update `B03-07` to verify post-import context reconciliation: open `<target-A>` → return Home → tap `"Import usage events"` → confirm the earlier Home session row is updated with `<target-A>` (not left stuck at stale context or `pendingImport`).
    - **`V04`:** Update `B03-02`/`B03-03` notes to confirm `partial` / `failed` / `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it).
-   - **`V08`:** Update `B03-09`/`B03-10` to note exported SAF files are re-read, RFC-4180 record-counted, and SHA-256 verified against the actual written bytes (`parity=true` verifies actual SAF contents, not intended buffer text).
+   - **`V08`:** Update `B03-09`/`B03-10` to note exported SAF files are re-read, RFC-4180 record-counted, and SHA-256 verified against the actual written bytes (current UI token `verified=true`).
    - **`V10`:** Update `B03-03` to use the explicit `"Re-import last 1h"` button for controlled overlapping deduplication verification, and state honestly how unqueried gaps occur/are verified (single incremental import window capped at `24h` so >24h elapsed produces an honest `unqueriedGap`, supplemented by JVM gap checks — never claim an unreachable manual trigger!).
    - Retain explicit **local-storage-only SAF destination** instruction (note `EXTRA_LOCAL_ONLY` is a provider hint, not an enforcement guarantee).
    - Re-run `bash -n` on every fenced `sh` block (do not run ADB).
@@ -446,7 +448,7 @@ Do **not** run `:app:assembleDebug`. Zero device/ADB access, no merge/push. Comm
     - **`V06`:** Step 5, Step 7, `B03-04`, and reporting template state explicitly that `event=appTap` in Logcat emits **no** `component=`, `userSerial=`, package/class name, app label, or profile serial (full target identity lives only in local SQLite `launch_events` / SAF `launch_events.csv`).
     - **`V01`:** `B03-07` verifies post-import context reconciliation (`<target-A>` → Home → `"Import usage events"` → earlier Home session row updated, not stuck at stale context or `pendingImport`).
     - **`V04`:** `B03-02` and `B03-03` confirm `partial`, `failed`, and `permissionDenied` batches do **not** advance the retry cursor (only `status = 'success'` advances it).
-    - **`V08`:** `B03-09`, `B03-10`, Step 6 SAF note, and reporting template reflect actual written SAF file read-back RFC-4180 record-count + SHA-256 verification (`parity=true` verifies actual written SAF bytes, not intended buffer text).
+    - **`V08`:** `B03-09`, `B03-10`, Step 6 SAF note, and reporting template reflect actual written SAF file read-back RFC-4180 record-count + SHA-256 verification (current UI token `verified=true`).
     - **`V10`:** `B03-03` uses the explicit `"Re-import last 1h"` button for controlled overlapping deduplication verification and honestly describes the 24h incremental window cap / `unqueriedGap` behavior (supplemented by JVM gap checks, no unreachable manual gap trigger claimed).
     - Retained explicit **local-storage-only SAF destination** instruction (`EXTRA_LOCAL_ONLY` is a provider hint only, not an enforcement guarantee).
 - **Commands and actual results:**

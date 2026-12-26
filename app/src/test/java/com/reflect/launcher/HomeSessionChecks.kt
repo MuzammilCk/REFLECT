@@ -283,6 +283,24 @@ fun main() {
         check(outputs.count { it.boundaryEvent is SessionBoundaryEvent.Exit } == 1)
     }
 
+    for ((keyguard, device) in listOf(true to false, false to true, true to true)) {
+        with(Visit()) {
+            create()
+            enter(1)
+            expectExit(send("receiverUnregistrationFailed", keyguard = keyguard, device = device), 1, "lock")
+            val result = outputs.last()
+            val gap = checkNotNull(result.additionalGap)
+            check(gap.code == SessionGapCodes.RECEIVER_UNREGISTRATION_FAILED && gap.sessionKey == key(1))
+            check((result.boundaryEvent as SessionBoundaryEvent.Exit).gapFlags == listOf(gap.code))
+            check(send("onStop", keyguard = keyguard, device = device) == null)
+            send("onDestroy", keyguard = keyguard, device = device)
+            check(send("receiverUnregistrationFailed", keyguard = keyguard, device = device)
+                ?.endsWith("reason=receiverUnregistrationFailed") == true)
+            check((outputs.last().boundaryEvent as SessionBoundaryEvent.Gap).sessionKey == null)
+            check(outputs.count { it.boundaryEvent is SessionBoundaryEvent.Exit } == 1)
+        }
+    }
+
     // receiverUnregistrationFailed emits a Gap while listener is attached and keeps bootCount=null.
     val defaultObs = HomeSession.Observation(
         "onStop", null, 1L, 2L, 3, 4, true, true, false, false

@@ -189,6 +189,12 @@ private fun checkDeniedAndPendingAccess() {
     check(denied.importLog.gapNotes?.contains("unqueriedGap:missingInterval") == true)
     check(denied.importLog.gapNotes?.contains("timezoneBasis:importTimeObservationOnly") == true)
 
+    val freshDenied = UsageImportLogic.resolvePreviousAppContext(
+        denied.events, 5_000L, usageAccessGranted = false, importAvailable = false
+    )
+    check(freshDenied.contextStatus == UsageImportLogic.CTX_MISSING_USAGE_ACCESS)
+    check(freshDenied.prevAppId == null && freshDenied.prevAppAgeMs == null)
+
     val someEvents = build(
         listOf(raw(1_000L, UsageImportLogic.EVENT_ACTIVITY_RESUMED, "com.example.alpha", ".Main"))
     ).events
@@ -429,7 +435,36 @@ private fun checkOverlappingBatchClockJumpScope() {
     check(jumpCtx.prevAppPackage == "com.example.after")
 }
 
+private fun checkRetryAfterPartialClockJump() {
+    val high = raw(300, 1, "future")
+    val low = raw(150, 1, "before")
+    val partial = UsageImportLogic.buildImportBatch(
+        "r", 1, 100, 350, 350, 100, "UTC", 0, 1, listOf(high),
+        statusOverride = UsageImportLogic.STATUS_PARTIAL, failureCategory = "queryFailed"
+    )
+    val retry = build(listOf(high, low), "r", 2, 100, 400)
+    val persisted = (partial.events + retry.events).distinctBy { it.dedupKey }
+    check(persisted.size == 2 && persisted.map { it.importBatchId }.distinct().size == 2)
+    val windows = UsageImportLogic.clockJumpWindows(retry.importLog.gapNotes)
+    check(windows == listOf(150L until 300L))
+    fun context(at: Long) = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+        entryWallMs = at, entryElapsedRealtimeMs = 200, entryBootCount = 1,
+        clockJumpWindows = windows, allEvents = persisted, usageAccessGranted = true,
+        importAvailable = true, catalogueHistory = emptyList()
+    ).context
+    for (at in listOf(150L, 200L, 299L)) {
+        val ctx = context(at)
+        check(ctx.contextStatus == "clockJump" && ctx.prevAppAgeMs == null && ctx.prevAppPackage == "before")
+    }
+    check(context(149).contextStatus == "noPriorRealApp")
+    check(context(300).contextStatus == "resolved" && context(300).prevAppAgeMs == 0L)
+    val separate = build(listOf(high, low, raw(600, 1, "C"), raw(500, 1, "D")))
+    check(UsageImportLogic.clockJumpWindows(separate.importLog.gapNotes) ==
+        listOf(150L until 300L, 500L until 600L))
+}
+
 fun main() {
+    checkRetryAfterPartialClockJump()
     checkOverlappingDedupAndSameMsOrdinals()
     checkNullElapsedRealtimeInvariant()
     checkOrderTiesClockJumpGapAndRebootNotes()

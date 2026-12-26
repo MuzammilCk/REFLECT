@@ -237,7 +237,7 @@ internal object UsageImportLogic {
         val records = ArrayList<UsageEventRecord>(rawEvents.size)
 
         var previousEventWallMs: Long? = null
-        var nonMonotonicCount = 0
+        val backwardSteps = mutableListOf<String>()
         var shutdownCount = 0
         var startupCount = 0
         var hasBoundaryEdgeEvent = false
@@ -274,7 +274,8 @@ internal object UsageImportLogic {
 
             val prevWall = previousEventWallMs
             if (prevWall != null && raw.eventWallMs < prevWall) {
-                nonMonotonicCount++
+                // Record each crossing before SQLite deduplicates either endpoint on retry.
+                backwardSteps.add("clockJump:backwardMs=$prevWall>${raw.eventWallMs}")
             }
             previousEventWallMs = raw.eventWallMs
 
@@ -297,8 +298,9 @@ internal object UsageImportLogic {
             notes.add("clockJump:queryRangeBackward(startMs=$queryStartWallMs,endMs=$queryEndWallMs)")
         }
         appendUnqueriedGapNote(notes, previousQueryEndWallMs, queryStartWallMs)
-        if (nonMonotonicCount > 0) {
-            notes.add("clockJump:nonMonotonicEventOrder(count=$nonMonotonicCount)")
+        if (backwardSteps.isNotEmpty()) {
+            notes.add("clockJump:nonMonotonicEventOrder(count=${backwardSteps.size})")
+            notes.addAll(backwardSteps)
         }
         if (shutdownCount > 0) {
             notes.add("rebootBoundary:deviceShutdown(count=$shutdownCount)")
@@ -337,6 +339,19 @@ internal object UsageImportLogic {
         )
         return UsageImportResult(importLog = importLog, events = records)
     }
+
+    // A descent high -> low crosses precisely those Home entries in [low, high).
+    // The union of adjacent descents covers every earlier-high / later-low pair.
+    fun clockJumpWindows(gapNotes: String?): List<LongRange> =
+        gapNotes.orEmpty().split(';').mapNotNull { note ->
+            val step = note.trim()
+            if (!step.startsWith("clockJump:backwardMs=")) return@mapNotNull null
+            val endpoints = step.substringAfter('=').split('>')
+            if (endpoints.size != 2) return@mapNotNull null
+            val high = endpoints[0].toLongOrNull() ?: return@mapNotNull null
+            val low = endpoints[1].toLongOrNull() ?: return@mapNotNull null
+            if (low < high) low until high else null
+        }
 
     fun permissionDeniedResult(
         processRunId: String,
@@ -454,11 +469,11 @@ internal object UsageImportLogic {
         clockJumpDetected: Boolean = false
     ): PreviousAppContext {
         val unverifiedFlag = exclusionPolicy.hasUnverifiedExclusions
-        if (!importAvailable) {
-            return emptyContext(CTX_PENDING_IMPORT, exclusionPolicy.version, unverifiedFlag)
-        }
         if (!usageAccessGranted) {
             return emptyContext(CTX_MISSING_USAGE_ACCESS, exclusionPolicy.version, unverifiedFlag)
+        }
+        if (!importAvailable) {
+            return emptyContext(CTX_PENDING_IMPORT, exclusionPolicy.version, unverifiedFlag)
         }
 
         // Detect an in-stream backward wall-clock jump: an earlier-ordered event has a

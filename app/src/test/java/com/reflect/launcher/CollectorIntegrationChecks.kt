@@ -66,8 +66,6 @@ private fun obs(
 private fun toHomeSessionRow(
     entry: SessionBoundaryEvent.Entry,
     exit: SessionBoundaryEvent.Exit?,
-    context: UsageImportLogic.PreviousAppContext?,
-    catalogueSeq: Long?,
 ): HomeSessionRow {
     CollectorSchema.validateTerminationReason(exit?.terminationReason)
     val gapFlag = exit?.gapFlags?.takeIf { it.isNotEmpty() }?.joinToString(",")
@@ -84,14 +82,6 @@ private fun toHomeSessionRow(
         timezoneId = entry.timezoneId,
         utcOffsetMs = entry.utcOffsetMs,
         bootCount = entry.bootCount,
-        prevAppId = context?.prevAppId,
-        prevAppPackage = context?.prevAppPackage,
-        prevAppClass = context?.prevAppClass,
-        prevAppEventWallMs = context?.prevAppEventWallMs,
-        prevAppAgeMs = context?.prevAppAgeMs,
-        contextStatus = context?.contextStatus,
-        exclusionPolicyVersion = context?.exclusionPolicyVersion,
-        catalogueSeq = catalogueSeq,
         entryInstanceId = entry.entryInstanceId,
         exitInstanceId = exit?.exitInstanceId,
     )
@@ -171,31 +161,6 @@ private fun toCatalogueHistoryRow(historyId: Long, rec: CatalogueEntryRecord): C
     )
 }
 
-private fun toImportLogRow(log: UsageImportLogic.ImportLogRecord): ImportLogRow {
-    CollectorSchema.validateImportStatus(log.status)
-    val counts = UsageImportCounts(
-        rawCount = log.rawCount,
-        insertedCount = log.insertedCount,
-        deduplicatedCount = log.deduplicatedCount,
-    )
-    return ImportLogRow(
-        importBatchId = log.importBatchId,
-        queryStartWallMs = log.queryStartWallMs,
-        queryEndWallMs = log.queryEndWallMs,
-        attemptWallMs = log.attemptWallMs,
-        attemptElapsedRealtimeMs = log.attemptElapsedRealtimeMs,
-        timezoneId = log.timezoneId,
-        utcOffsetMs = log.utcOffsetMs,
-        bootCount = log.bootCount?.toInt(),
-        status = log.status,
-        failureCategory = log.failureCategory,
-        rawCount = counts.rawCount,
-        insertedCount = counts.insertedCount,
-        deduplicatedCount = counts.deduplicatedCount,
-        gapNotes = log.gapNotes,
-    )
-}
-
 private fun checkMultiSessionLifecycleAndRestartUniqueness(): Pair<List<HomeSessionRow>, List<SessionGapRow>> {
     val sessions = ArrayList<HomeSessionRow>()
     val gaps = ArrayList<SessionGapRow>()
@@ -236,7 +201,7 @@ private fun checkMultiSessionLifecycleAndRestartUniqueness(): Pair<List<HomeSess
             requireCheck(rawStop.contains("changingConfigurations=false") && rawStop.contains("isFinishing=false")) {
                 "F5 raw onStop flags missing: $rawStop"
             }
-            sessions.add(toHomeSessionRow(e1!!, x1, context = null, catalogueSeq = 1L))
+            sessions.add(toHomeSessionRow(e1!!, x1))
         }
 
     // Visit 2: zero-selection visit + staleInstance (F1) + screenOffWithoutLockEvidence + lock exit
@@ -267,7 +232,7 @@ private fun checkMultiSessionLifecycleAndRestartUniqueness(): Pair<List<HomeSess
     requireCheck(x2 != null && x2.terminationReason == SessionTerminationReasons.LOCK && x2.gapFlags == listOf(SessionGapCodes.SCREEN_OFF_WITHOUT_LOCK_EVIDENCE)) {
         "Expected lock exit carrying screenOffWithoutLockEvidence, got $lockExitRes"
     }
-    sessions.add(toHomeSessionRow(e2!!, x2, context = null, catalogueSeq = 2L))
+    sessions.add(toHomeSessionRow(e2!!, x2))
 
     // Visit 3: F4 USER_PRESENT after missed SCREEN_ON -> F2 destroyedWithoutStop
     val unlockNonInteractive = runA.observeEvent(obs("USER_PRESENT", wallMs = 25_000L, elapsedMs = 2_500L, windowFocus = false, interactive = false, keyguardLocked = false, deviceLocked = false))
@@ -302,7 +267,7 @@ private fun checkMultiSessionLifecycleAndRestartUniqueness(): Pair<List<HomeSess
     requireCheck(rawDestroy.contains("changingConfigurations=false") && rawDestroy.contains("isFinishing=true")) {
         "F5 raw onDestroy flags missing: $rawDestroy"
     }
-    sessions.add(toHomeSessionRow(e3!!, x3, context = null, catalogueSeq = 2L))
+    sessions.add(toHomeSessionRow(e3!!, x3))
 
     // --- Simulated process restart: Run B ---
     val runB = HomeSession(processRunId = "run-B")
@@ -313,7 +278,7 @@ private fun checkMultiSessionLifecycleAndRestartUniqueness(): Pair<List<HomeSess
         "Restart must produce distinct session_id even at sessionSeq=1"
     }
     // Keep run-B:1 intentionally open (exit_* == null) to exercise NULL exit fields in CSV export.
-    sessions.add(toHomeSessionRow(eB1, exit = null, context = null, catalogueSeq = 2L))
+    sessions.add(toHomeSessionRow(eB1, exit = null))
 
     requireCheck(sessions.map { it.sessionId }.toSet().size == sessions.size) { "session_id collision detected" }
     return sessions to gaps
@@ -484,7 +449,6 @@ private fun checkCatalogueLifecyclePartialGapAndZeroFutureLeakage(): List<Catalo
 private data class UsageFixture(
     val eventRows: List<UsageEventRow>,
     val importLogs: List<ImportLogRow>,
-    val resolvedContext: UsageImportLogic.PreviousAppContext,
 )
 
 private fun checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJump(): UsageFixture {
@@ -602,22 +566,10 @@ private fun checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJum
 
     val allInsertedEvents = b1.events + clockJumpBatch.events
     val eventRows = allInsertedEvents.mapIndexed { idx, ev ->
-        UsageEventRow(
-            localEventId = idx + 1L,
-            importBatchId = ev.importBatchId,
-            originalOrderIndex = ev.originalOrderIndex,
-            eventWallMs = ev.eventWallMs,
-            eventElapsedRealtimeMs = ev.eventElapsedRealtimeMs,
-            eventType = ev.eventType,
-            packageName = ev.packageName,
-            className = ev.className,
-            timezoneId = ev.timezoneId,
-            utcOffsetMs = ev.utcOffsetMs,
-            dedupKey = ev.dedupKey,
-        )
+        CollectorCoordinatorLogic.toUsageEventRow(ev).copy(localEventId = idx + 1L)
     }
-
-    val importLogs = listOf(toImportLogRow(log1Persisted), toImportLogRow(log2Persisted), toImportLogRow(log3Persisted))
+    val importLogs = listOf(log1Persisted, log2Persisted, log3Persisted)
+        .map(CollectorCoordinatorLogic::toImportLogRow)
     requireCheck(importLogs.sumOf { it.insertedCount } == eventRows.size) {
         "import_log insertedCount sum (${importLogs.sumOf { it.insertedCount }}) must equal exported usage_events rows (${eventRows.size})"
     }
@@ -625,7 +577,6 @@ private fun checkUsageImportSingleBatchDedupExclusionsLockPersistenceAndClockJum
     return UsageFixture(
         eventRows = eventRows,
         importLogs = importLogs,
-        resolvedContext = ctx,
     )
 }
 
@@ -687,6 +638,8 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
         CollectorSchema.CSV_IMPORT_LOG to importLogW.toString(),
     )
 
+    checkRecomputedExport(texts)
+
     val expectedHeaders = mapOf(
         CollectorSchema.CSV_USAGE_EVENTS to CollectorSchema.USAGE_EVENTS_HEADER,
         CollectorSchema.CSV_HOME_SESSIONS to CollectorSchema.HOME_SESSIONS_HEADER,
@@ -731,7 +684,7 @@ private fun checkFullFiveFileCsvExportParityAndTamperDetection(fixture: Pipeline
     requireCheck(launchCsv.contains(",targetNotFound,")) { "Failed launch category must export verbatim" }
 
     val sessionCsv = texts.getValue(CollectorSchema.CSV_HOME_SESSIONS)
-    requireCheck(sessionCsv.contains("run-B:1,run-B,1,31000,3100,,,,,Asia/Kolkata")) {
+    requireCheck(sessionCsv.contains("run-B:1,run-B,1,31000,3100,,,,unverifiedExclusions,Asia/Kolkata")) {
         "Open session row must serialize nullable exit fields as empty unquoted fields"
     }
 
@@ -987,27 +940,20 @@ fun runCollectorIntegrationChecks(): Int {
     checkV02OutOfOrderFutureBatchExcluded()
     checkV03SkippedEntryEmitsGapAndNoFalseRemoved()
 
-    // Pure-Kotlin resolver enrichment via CollectorCoordinatorLogic (synthetic fixture shaping for CSV export).
-    val enrichedSessions = baseSessions.map { s ->
-        if (s.sessionId == "run-A:1") {
-            s.copy(
-                prevAppId = usage.resolvedContext.prevAppId,
-                prevAppPackage = usage.resolvedContext.prevAppPackage,
-                prevAppClass = usage.resolvedContext.prevAppClass,
-                prevAppEventWallMs = usage.resolvedContext.prevAppEventWallMs,
-                prevAppAgeMs = usage.resolvedContext.prevAppAgeMs,
-                contextStatus = usage.resolvedContext.contextStatus,
-                exclusionPolicyVersion = usage.resolvedContext.exclusionPolicyVersion,
-                gapFlag = if (usage.resolvedContext.hasUnverifiedExclusions) {
-                    CollectorCoordinatorLogic.GAP_UNVERIFIED_EXCLUSIONS
-                } else {
-                    s.gapFlag
-                },
-            )
-        } else {
-            s
-        }
+    val events = usage.eventRows.map(CollectorCoordinatorLogic::toUsageEventRecord)
+    val windows = usage.importLogs.flatMap { UsageImportLogic.clockJumpWindows(it.gapNotes) }
+    val history = catalogue.map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
+    val enrichedSessions = baseSessions.map { session ->
+        val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+            session.entryWallMs, session.entryElapsedRealtimeMs, session.bootCount, windows,
+            events, usageAccessGranted = true, importAvailable = true, catalogueHistory = history
+        )
+        checkNotNull(CollectorCoordinatorLogic.computeSessionContextUpdate(session, resolved))
     }
+    val first = enrichedSessions.single { it.sessionId == "run-A:1" }
+    check(first.contextStatus == "clockJump" && first.prevAppAgeMs == null)
+    check(first.prevAppEventWallMs == 11_500L && first.prevAppPackage == "com.example.reader")
+    check(first.catalogueSeq == 1L && first.gapFlag == "unverifiedExclusions")
 
     val fixture = PipelineFixture(
         usageEvents = usage.eventRows,
@@ -1028,4 +974,39 @@ fun runCollectorIntegrationChecks(): Int {
 fun main() {
     val count = runCollectorIntegrationChecks()
     println("CollectorIntegrationChecks: PASS ($count checks)")
+}
+
+/** Rebuild decisions from the five written CSVs under the fixture's known access state. */
+internal fun checkRecomputedExport(texts: Map<String, String>, usageAccessGranted: Boolean = true) {
+    fun rows(name: String) = parseRfc4180Rows(texts.getValue(name)).drop(1)
+    val logs = rows(CollectorSchema.CSV_IMPORT_LOG).filter { it[8] == "success" || it[8] == "partial" }
+    val windows = logs.flatMap { UsageImportLogic.clockJumpWindows(it[13]) }
+    val events = rows(CollectorSchema.CSV_USAGE_EVENTS).map { r ->
+        check(r[4].isEmpty())
+        UsageImportLogic.UsageEventRecord(
+            r[1], r[2].toInt(), r[3].toLong(), null, r[5].toInt(), r[6], r[7].ifEmpty { null },
+            r[8], r[9].toInt(), r[10]
+        )
+    }
+    val history = rows(CollectorSchema.CSV_CATALOGUE_HISTORY).map { r ->
+        CatalogueEntryRecord(
+            r[1].toLong(), r[2].toLong(), r[3].toLong(), r[4], r[5], r[6], r[7], r[8].toLongOrNull(),
+            r[9], r[10].toIntOrNull(), r[11], r[12].toInt(), r[13].toIntOrNull(), r[14].ifEmpty { null }
+        )
+    }
+    val sessions = rows(CollectorSchema.CSV_HOME_SESSIONS)
+    check(sessions.isNotEmpty())
+    for (r in sessions) {
+        val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+            r[3].toLong(), r[4].toLong(), r[11].toIntOrNull(), windows, events,
+            usageAccessGranted = usageAccessGranted, importAvailable = logs.isNotEmpty(), catalogueHistory = history
+        )
+        val ctx = resolved.context
+        val expected = listOf(
+            ctx.prevAppId, ctx.prevAppPackage, ctx.prevAppClass, ctx.prevAppEventWallMs,
+            ctx.prevAppAgeMs, ctx.contextStatus, ctx.exclusionPolicyVersion, resolved.catalogueSeq
+        ).map { it?.toString().orEmpty() }
+        check(r.subList(12, 20) == expected) { "Exported context or catalogue disagrees with evidence for ${r[0]}" }
+        check(resolved.gapFlagToMerge.orEmpty().split(',').all { it in r[8].split(',') })
+    }
 }

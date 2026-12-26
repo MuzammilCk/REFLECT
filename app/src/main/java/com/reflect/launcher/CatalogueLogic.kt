@@ -421,6 +421,36 @@ internal object CatalogueLogic {
         atWallMs: Long,
     ): List<CandidateApp> = reconstructAtWallMsWithStatus(history, atWallMs).candidates
 
+    /**
+     * Session linkage requires both clocks. Never compare elapsed times across boots,
+     * split a batch, or replay a delta on an incomparable baseline. A null result means
+     * there is no defensible catalogue link for this entry.
+     */
+    fun reconstructForEntry(
+        history: List<CatalogueEntryRecord>,
+        entryWallMs: Long,
+        entryElapsedRealtimeMs: Long,
+        entryBootCount: Int?
+    ): ReconstructionResult? {
+        if (entryBootCount == null || entryBootCount < 0 || entryElapsedRealtimeMs < 0) return null
+        val bounded = ArrayList<CatalogueEntryRecord>()
+        for (batch in history.groupBy { it.catalogueSeq }.values) {
+            if (batch.any { it.effectiveWallMs > entryWallMs }) continue
+            if (batch.any { it.bootCount != entryBootCount || it.effectiveElapsedRealtimeMs < 0 }) return null
+            if (batch.any { it.effectiveElapsedRealtimeMs > entryElapsedRealtimeMs }) continue
+            bounded.addAll(batch)
+        }
+        // A delta alone cannot establish historical membership if INITIAL was excluded.
+        if (bounded.none { it.changeType == CHANGE_INITIAL }) return null
+        val target = bounded.maxOf { it.catalogueSeq }
+        val omittedEarlierBatch = history.any {
+            it.catalogueSeq < target &&
+                (it.effectiveWallMs > entryWallMs || it.effectiveElapsedRealtimeMs > entryElapsedRealtimeMs)
+        }
+        val notes = if (omittedEarlierBatch) listOf(GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED) else emptyList()
+        return reconstructFromEligible(bounded, notes)
+    }
+
     fun reconstructAtWallMsWithStatus(
         history: List<CatalogueEntryRecord>,
         atWallMs: Long,

@@ -9,6 +9,8 @@ internal object CollectorCoordinatorLogic {
     const val DEFAULT_OVERLAP_MS: Long = 60L * 60L * 1000L
     const val GAP_UNVERIFIED_EXCLUSIONS: String = UsageImportLogic.CTX_UNVERIFIED_EXCLUSIONS
 
+    const val GAP_CATALOGUE_TIME = "catalogueTimeUncertain"
+
     private val RECONCILABLE_STATUSES: Set<String> = setOf(
         UsageImportLogic.CTX_PENDING_IMPORT,
         UsageImportLogic.CTX_MISSING_USAGE_ACCESS,
@@ -30,19 +32,6 @@ internal object CollectorCoordinatorLogic {
         val context: UsageImportLogic.PreviousAppContext,
         val catalogueSeq: Long?,
         val gapFlagToMerge: String?
-    )
-
-    data class SessionContextUpdate(
-        val sessionId: String,
-        val prevAppId: String?,
-        val prevAppPackage: String?,
-        val prevAppClass: String?,
-        val prevAppEventWallMs: Long?,
-        val prevAppAgeMs: Long?,
-        val contextStatus: String?,
-        val exclusionPolicyVersion: String?,
-        val gapFlagToMerge: String?,
-        val catalogueSeq: Long?
     )
 
     /**
@@ -101,6 +90,9 @@ internal object CollectorCoordinatorLogic {
      */
     fun resolveSessionContextAndCatalogue(
         entryWallMs: Long,
+        entryElapsedRealtimeMs: Long,
+        entryBootCount: Int?,
+        clockJumpWindows: List<LongRange>,
         allEvents: List<UsageImportLogic.UsageEventRecord>,
         usageAccessGranted: Boolean,
         importAvailable: Boolean,
@@ -112,52 +104,29 @@ internal object CollectorCoordinatorLogic {
             homeEntryWallMs = entryWallMs,
             usageAccessGranted = usageAccessGranted,
             exclusionPolicy = policy,
-            importAvailable = importAvailable
+            importAvailable = importAvailable,
+            clockJumpDetected = clockJumpWindows.any { entryWallMs in it }
         )
-        val catalogueSeq = CatalogueLogic.reconstructAtWallMsWithStatus(
-            history = catalogueHistory,
-            atWallMs = entryWallMs
-        ).targetSeq
-        val gapFlagToMerge = if (context.hasUnverifiedExclusions) GAP_UNVERIFIED_EXCLUSIONS else null
-        return ResolvedSessionContext(
-            context = context,
-            catalogueSeq = catalogueSeq,
-            gapFlagToMerge = gapFlagToMerge
+        val catalogue = CatalogueLogic.reconstructForEntry(
+            catalogueHistory, entryWallMs, entryElapsedRealtimeMs, entryBootCount
         )
+        val flags = buildList {
+            if (context.hasUnverifiedExclusions) add(GAP_UNVERIFIED_EXCLUSIONS)
+            if (catalogue == null) add(GAP_CATALOGUE_TIME)
+            if (catalogue?.gapNotes?.contains(CatalogueLogic.GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED) == true) {
+                add(CatalogueLogic.GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED)
+            }
+        }
+        return ResolvedSessionContext(context, catalogue?.targetSeq, flags.joinToString(",").ifEmpty { null })
     }
 
-    /**
-     * Returns the exact transactional context update needed for [existing], or `null` when
-     * context fields, entry-bounded `catalogue_seq`, and gap flags already match.
-     */
+    /** Compute the complete persisted row, including explicit removal of an unsafe link. */
     fun computeSessionContextUpdate(
         existing: HomeSessionRow,
         resolved: ResolvedSessionContext
-    ): SessionContextUpdate? {
+    ): HomeSessionRow? {
         val ctx = resolved.context
-        val existingGapTokens = existing.gapFlag
-            ?.split(',')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.toSet()
-            ?: emptySet()
-        val missingGap = resolved.gapFlagToMerge?.takeIf { it.isNotBlank() && it !in existingGapTokens }
-        val nextCatalogueSeq = resolved.catalogueSeq
-        val catalogueChanged = nextCatalogueSeq != null && nextCatalogueSeq != existing.catalogueSeq
-        val contextChanged = existing.prevAppId != ctx.prevAppId ||
-            existing.prevAppPackage != ctx.prevAppPackage ||
-            existing.prevAppClass != ctx.prevAppClass ||
-            existing.prevAppEventWallMs != ctx.prevAppEventWallMs ||
-            existing.prevAppAgeMs != ctx.prevAppAgeMs ||
-            existing.contextStatus != ctx.contextStatus ||
-            existing.exclusionPolicyVersion != ctx.exclusionPolicyVersion
-
-        if (!contextChanged && missingGap == null && !catalogueChanged) {
-            return null
-        }
-
-        return SessionContextUpdate(
-            sessionId = existing.sessionId,
+        val updated = existing.copy(
             prevAppId = ctx.prevAppId,
             prevAppPackage = ctx.prevAppPackage,
             prevAppClass = ctx.prevAppClass,
@@ -165,10 +134,53 @@ internal object CollectorCoordinatorLogic {
             prevAppAgeMs = ctx.prevAppAgeMs,
             contextStatus = ctx.contextStatus,
             exclusionPolicyVersion = ctx.exclusionPolicyVersion,
-            gapFlagToMerge = missingGap,
-            catalogueSeq = if (catalogueChanged) nextCatalogueSeq else null
+            gapFlag = mergeGapFlags(existing.gapFlag, resolved.gapFlagToMerge),
+            catalogueSeq = resolved.catalogueSeq
         )
+        return updated.takeUnless { it == existing }
     }
+
+    fun mergeGapFlags(existing: String?, incoming: String?): String? =
+        listOfNotNull(existing, incoming).flatMap { it.split(',') }
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",").ifEmpty { null }
+
+    private fun longToIntOrNull(value: Long?): Int? {
+        if (value == null) return null
+        if (value < Int.MIN_VALUE || value > Int.MAX_VALUE) return null
+        return value.toInt()
+    }
+
+    fun toImportLogRow(log: UsageImportLogic.ImportLogRecord) =
+        ImportLogRow(
+            importBatchId = log.importBatchId,
+            queryStartWallMs = log.queryStartWallMs,
+            queryEndWallMs = log.queryEndWallMs,
+            attemptWallMs = log.attemptWallMs,
+            attemptElapsedRealtimeMs = log.attemptElapsedRealtimeMs,
+            timezoneId = log.timezoneId,
+            utcOffsetMs = log.utcOffsetMs,
+            bootCount = longToIntOrNull(log.bootCount),
+            status = log.status,
+            failureCategory = log.failureCategory,
+            rawCount = log.rawCount,
+            insertedCount = log.insertedCount,
+            deduplicatedCount = log.deduplicatedCount,
+            gapNotes = log.gapNotes
+        )
+
+    fun toUsageEventRow(ev: UsageImportLogic.UsageEventRecord) =
+        UsageEventRow(
+            importBatchId = ev.importBatchId,
+            originalOrderIndex = ev.originalOrderIndex,
+            eventWallMs = ev.eventWallMs,
+            eventElapsedRealtimeMs = null,
+            eventType = ev.eventType,
+            packageName = ev.packageName,
+            className = ev.className,
+            timezoneId = ev.timezoneId,
+            utcOffsetMs = ev.utcOffsetMs,
+            dedupKey = ev.dedupKey
+        )
 
     fun toUsageEventRecord(row: UsageEventRow): UsageImportLogic.UsageEventRecord =
         UsageImportLogic.UsageEventRecord(

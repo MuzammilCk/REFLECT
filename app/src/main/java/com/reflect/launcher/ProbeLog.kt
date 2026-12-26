@@ -121,8 +121,8 @@ internal class ProbeLog(
         )
         val result = sessions.observeEvent(obs) ?: return
         result.diagnostic?.let { Log.i("ReflectHome", it) }
-        result.boundaryEvent?.let { boundary ->
-            val listener = onBoundaryEvent ?: return@let
+        val listener = onBoundaryEvent ?: return
+        fun deliver(boundary: SessionBoundaryEvent) {
             try {
                 // Wave 2 hands off to a background SQLite writer; keep it non-crashing.
                 listener(boundary)
@@ -130,6 +130,8 @@ internal class ProbeLog(
                 // Persistence handoff must never crash Home or block recovery.
             }
         }
+        result.additionalGap?.let { deliver(it) }
+        result.boundaryEvent?.let { deliver(it) }
     }
 
     // BOOT_COUNT is optional evidence supplied via non-blocking provider; never throws.

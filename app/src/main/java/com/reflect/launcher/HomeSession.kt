@@ -145,6 +145,11 @@ internal class HomeSession(
 
         eligible = false
         if (o.keyguardLocked == true || o.deviceLocked == true) {
+            if (o.event == SessionGapCodes.RECEIVER_UNREGISTRATION_FAILED) {
+                val failure = gap(o.event)
+                val lockExit = exit(SessionTerminationReasons.LOCK) ?: return failure
+                return lockExit.copy(additionalGap = failure.boundaryEvent as SessionBoundaryEvent.Gap)
+            }
             return exit(SessionTerminationReasons.LOCK) ?: if (first) gap(SessionGapCodes.PROCESS_START) else null
         }
 

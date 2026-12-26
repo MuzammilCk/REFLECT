@@ -149,7 +149,7 @@ internal class CollectorStore(
                     "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?",
                     arrayOf(sessionId)
                 )
-                mergeGapFlags(existingGap, gapFlag)
+                CollectorCoordinatorLogic.mergeGapFlags(existingGap, gapFlag)
             }
 
             val values = ContentValues().apply {
@@ -240,68 +240,79 @@ internal class CollectorStore(
         }
     }
 
-    /**
-     * Updates resolved previous-app context and optional bounded catalogue linkage for one
-     * session transactionally on the single-writer executor.
-     *
-     * Merges [gapFlagToMerge] (deduplicated comma-joined) without dropping existing session
-     * gap codes. Updates `catalogue_seq` only when [catalogueSeq] is non-null.
-     */
-    fun updateSessionContext(
-        sessionId: String,
-        prevAppId: String?,
-        prevAppPackage: String?,
-        prevAppClass: String?,
-        prevAppEventWallMs: Long?,
-        prevAppAgeMs: Long?,
-        contextStatus: String?,
-        exclusionPolicyVersion: String?,
-        gapFlagToMerge: String? = null,
-        catalogueSeq: Long? = null
-    ): Boolean = submitSync {
-        if (catalogueSeq != null) {
-            require(catalogueSeq >= 1L) { "catalogueSeq must be >= 1: $catalogueSeq" }
-        }
+    // Only the context columns are replaced. Re-read gap flags on the writer to
+    // preserve an exit or another gap queued after the reconciliation snapshot.
+    private fun updateSessionContext(row: HomeSessionRow): Boolean = submitSync {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val mergedGapFlag = if (gapFlagToMerge.isNullOrBlank()) {
-                null
-            } else {
-                val existingGap = querySingleString(
-                    db,
-                    "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?",
-                    arrayOf(sessionId)
-                )
-                mergeGapFlags(existingGap, gapFlagToMerge)
-            }
-
-            val values = ContentValues().apply {
-                putNullableString("prev_app_id", prevAppId)
-                putNullableString("prev_app_package", prevAppPackage)
-                putNullableString("prev_app_class", prevAppClass)
-                putNullableLong("prev_app_event_wall_ms", prevAppEventWallMs)
-                putNullableLong("prev_app_age_ms", prevAppAgeMs)
-                putNullableString("context_status", contextStatus)
-                putNullableString("exclusion_policy_version", exclusionPolicyVersion)
-                if (mergedGapFlag != null) {
-                    put("gap_flag", mergedGapFlag)
-                }
-                if (catalogueSeq != null) {
-                    put("catalogue_seq", catalogueSeq)
-                }
-            }
-            val updated = db.update(
-                CollectorSchema.TABLE_HOME_SESSIONS,
-                values,
-                "session_id = ?",
-                arrayOf(sessionId)
+            val args = arrayOf(row.sessionId)
+            val existingGap = querySingleString(
+                db, "SELECT gap_flag FROM ${CollectorSchema.TABLE_HOME_SESSIONS} WHERE session_id = ?", args
             )
+            val values = ContentValues().apply {
+                putNullableString("prev_app_id", row.prevAppId)
+                putNullableString("prev_app_package", row.prevAppPackage)
+                putNullableString("prev_app_class", row.prevAppClass)
+                putNullableLong("prev_app_event_wall_ms", row.prevAppEventWallMs)
+                putNullableLong("prev_app_age_ms", row.prevAppAgeMs)
+                putNullableString("context_status", row.contextStatus)
+                putNullableString("exclusion_policy_version", row.exclusionPolicyVersion)
+                putNullableString("gap_flag", CollectorCoordinatorLogic.mergeGapFlags(existingGap, row.gapFlag))
+                putNullableLong("catalogue_seq", row.catalogueSeq)
+            }
+            val updated = db.update(CollectorSchema.TABLE_HOME_SESSIONS, values, "session_id = ?", args)
             db.setTransactionSuccessful()
             updated == 1
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** Read the original stream crossings even when INSERT OR IGNORE removed an endpoint. */
+    fun queryClockJumpWindows(): List<LongRange> {
+        val windows = mutableListOf<LongRange>()
+        readableDatabase.rawQuery(
+            "SELECT gap_notes FROM ${CollectorSchema.TABLE_IMPORT_LOG} " +
+                "WHERE status IN ('success', 'partial') AND gap_notes LIKE '%clockJump:backwardMs=%'",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) windows.addAll(UsageImportLogic.clockJumpWindows(cursor.getString(0)))
+        }
+        return windows
+    }
+
+    /** Called on the collector executor after committing a manual import. */
+    fun reconcileSessionsAfterImport(batch: ImportLogRow, usageAccessGranted: Boolean): Int {
+        if (batch.status != UsageImportLogic.STATUS_SUCCESS && batch.status != UsageImportLogic.STATUS_PARTIAL) {
+            return 0
+        }
+        check(flush()) { "Pending collector writes" }
+        val events = queryAllUsageEventsForContext().map(CollectorCoordinatorLogic::toUsageEventRecord)
+        val windows = queryClockJumpWindows()
+        val catalogue = queryCatalogueHistoryAll().map(CollectorCoordinatorLogic::toCatalogueEntryRecord)
+        val earliestCrossing = UsageImportLogic.clockJumpWindows(batch.gapNotes).minOfOrNull { it.first }
+        val start = minOf(batch.queryStartWallMs, earliestCrossing ?: batch.queryStartWallMs)
+        val available = hasSuccessfulOrPartialImport()
+        val policy = UsageImportLogic.ExclusionPolicy()
+        var count = 0
+        for (session in querySessionsForContextReconciliation(start)) {
+            if (!CollectorCoordinatorLogic.shouldReconcileSession(session, start)) continue
+            val resolved = CollectorCoordinatorLogic.resolveSessionContextAndCatalogue(
+                entryWallMs = session.entryWallMs,
+                entryElapsedRealtimeMs = session.entryElapsedRealtimeMs,
+                entryBootCount = session.bootCount,
+                clockJumpWindows = windows,
+                allEvents = events,
+                usageAccessGranted = usageAccessGranted,
+                importAvailable = available,
+                policy = policy,
+                catalogueHistory = catalogue
+            )
+            val update = CollectorCoordinatorLogic.computeSessionContextUpdate(session, resolved) ?: continue
+            if (updateSessionContext(update)) count++
+        }
+        return count
     }
 
     /**
@@ -796,15 +807,6 @@ internal class CollectorStore(
         db.rawQuery(sql, args).use { cursor ->
             return if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
         }
-    }
-
-    private fun mergeGapFlags(existing: String?, incoming: String): String {
-        val parts = LinkedHashSet<String>()
-        if (!existing.isNullOrBlank()) {
-            existing.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach(parts::add)
-        }
-        incoming.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach(parts::add)
-        return parts.joinToString(",")
     }
 
     private fun toSessionGapValues(row: SessionGapRow): ContentValues = ContentValues().apply {

@@ -55,7 +55,7 @@ private fun extractDdlColumnNames(createSql: String): List<String> {
     }
 }
 
-private fun parseRfc4180Rows(csv: String): List<List<String>> {
+internal fun parseRfc4180Rows(csv: String): List<List<String>> {
     val rows = mutableListOf<List<String>>()
     val row = mutableListOf<String>()
     val field = StringBuilder()

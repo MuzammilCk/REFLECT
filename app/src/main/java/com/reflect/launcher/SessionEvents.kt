@@ -27,7 +27,9 @@ internal object SessionTerminationReasons {
 
 internal data class SessionObservationResult(
     val diagnostic: String?,
-    val boundaryEvent: SessionBoundaryEvent? = null
+    val boundaryEvent: SessionBoundaryEvent? = null,
+    // A receiver failure can coincide with a lock exit on the same observation.
+    val additionalGap: SessionBoundaryEvent.Gap? = null
 )
 
 internal sealed interface SessionBoundaryEvent {
