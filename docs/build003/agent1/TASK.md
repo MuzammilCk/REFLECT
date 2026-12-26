@@ -352,3 +352,81 @@ done
 
 - No blockers. Wave 1 and Wave 2 sections above preserved verbatim. All changes stayed within the 7 writable paths; `CollectorCoordinator.kt`, `LauncherScreen.kt`, manifest, Gradle, and other tests untouched.
 - Handoff: worktree left intact; no merge, push, or collection. Final `git status --short --branch` after this progress commit reported in the handoff response.
+
+---
+
+## Wave 3B Assignment · Final Correction Wiring (`V01`, `V04`, `V05`, `V07`, `V08`, `V09`, `V10`) + Production-Path Regression Checks
+
+- Status at dispatch: **assigned (Wave 3B)**. Manual owner dispatch.
+- Work only in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3b-agent1` on branch `reflect/build003/agent1-w3b`.
+- Prerequisite: integrated Wave 3A commit on `main` (`6a38b1604851c5aefc3578c4de35049e52d7fd19`, 6/6 JVM suites passed, 0 lint errors / 13 warnings). Exact Wave 3B base SHA is given in the dispatch prompt and `docs/STATE.md`. Verify branch, `HEAD`, and clean status before editing.
+- **Exact writable paths** (all others read-only):
+  - `app/src/main/java/com/reflect/launcher/CollectorStore.kt` (ONLY widen `querySessionsForContextReconciliation` for the `V01` stale-`resolved` edge case below!)
+  - `app/src/main/java/com/reflect/launcher/CollectorCoordinatorLogic.kt` (new, pure Kotlin — zero Android imports)
+  - `app/src/main/java/com/reflect/launcher/CollectorCoordinator.kt`
+  - `app/src/main/java/com/reflect/launcher/HomeActivity.kt`
+  - `app/src/main/java/com/reflect/launcher/LauncherScreen.kt`
+  - `app/src/test/java/com/reflect/launcher/CollectorCoordinatorChecks.kt` (new, pure Kotlin)
+  - `app/src/test/java/com/reflect/launcher/CollectorIntegrationChecks.kt`
+  - `docs/build003/agent1/TASK.md` (Wave 3B Progress section only; preserve Wave 1, 2, 3A)
+
+### Required fixes
+
+1. **`V01` stale-`resolved` edge case (`CollectorStore.kt` + `CollectorCoordinatorLogic.kt` + `CollectorCoordinator.kt`):**
+   - `CollectorStore.querySessionsForContextReconciliation()` currently skips `context_status = 'resolved'`, which would miss **`Import A → open B → return Home (resolves stale A as 'resolved'!) → Import B`**!
+   - Add `querySessionsForContextReconciliation(fromEntryWallMs: Long? = null)` (or `querySessionsReconcilableFrom(minEntryWallMs: Long)`) returning sessions where `context_status IS NULL OR context_status IN ('pendingImport', 'missingUsageAccess', 'noPriorRealApp')` **OR** `(fromEntryWallMs != null AND entry_wall_ms >= fromEntryWallMs)`.
+   - After every `success` or `partial` import in `CollectorCoordinator`, call `reconcileSessionsAfterImport(importStartWallMs, usageAccessGranted, importAvailable)` using `store.queryAllUsageEventsForContext()` (`V05`!) and `store.queryCatalogueHistoryAll()` (`V07`!), updating changed sessions transactionally via `store.updateSessionContext(...)` (merging `"unverifiedExclusions"` into `gap_flag` whenever `context.hasUnverifiedExclusions == true`!).
+2. **`CollectorCoordinatorLogic.kt` (new, pure Kotlin, zero Android imports):**
+   - `enum class ImportMode { INCREMENTAL, OVERLAP_1H }`
+   - `computeNextImportWindow(lastCompletedEndWallMs: Long?, nowWallMs: Long, mode: ImportMode, maxWindowMs: Long = 24h, overlapMs: Long = 1h)`:
+     - `INCREMENTAL`: `start = if (lastCompletedEndWallMs != null) maxOf(lastCompletedEndWallMs, nowWallMs - maxWindowMs) else nowWallMs - maxWindowMs`; `previousQueryEndWallMs = lastCompletedEndWallMs`. (`partial`, `failed`, `permissionDenied` NEVER advance watermark — `V04`!; >24h elapsed produces honest `unqueriedGap` — `V10`!)
+     - `OVERLAP_1H`: `start = nowWallMs - overlapMs`; `previousQueryEndWallMs = lastCompletedEndWallMs` (explicit manual overlap re-import for `B03-03` dedup verification — `V10`!).
+   - `shouldReconcileSession(session, minEntryWallMs)`: true when `contextStatus == null`, `contextStatus in {pendingImport, missingUsageAccess, noPriorRealApp}`, OR `(minEntryWallMs != null && session.entryWallMs >= minEntryWallMs)`.
+   - `resolveSessionContextAndCatalogue(entryWallMs, allEvents, usageAccessGranted, importAvailable, policy, catalogueHistory)`: calls `UsageImportLogic.resolvePreviousAppContext` (unfiltered `allEvents` — `V05`!) AND `CatalogueLogic.reconstructAtWallMsWithStatus(catalogueHistory, entryWallMs).targetSeq` (entry-bounded, never future batch — `V02`/`V07`!), and computes `gapFlagToMerge = if (ctx.hasUnverifiedExclusions) "unverifiedExclusions" else null`!
+   - `computeSessionContextUpdate(existing, resolved)`: returns `null` if all context/catalogue/gap fields are already identical, else the exact update payload (keeping `clockJump` honest!).
+3. **`CollectorCoordinator.kt` wiring:**
+   - **`V04`:** Use `store.queryLastCompletedImportEnd()` (`status = 'success'` ONLY; never `'partial'`, `'failed'`, `'permissionDenied'`).
+   - **`importAvailable`:** Use `store.hasSuccessfulOrPartialImport()` (excludes `'failed'` and `'permissionDenied'`).
+   - **`V05`:** Use `store.queryAllUsageEventsForContext()` (no `WHERE event_wall_ms <= ?` strip!).
+   - **`V07`:** Compute `catalogue_seq` on `persistEntry` (and reconciliation) using `CatalogueLogic.reconstructAtWallMsWithStatus(store.queryCatalogueHistoryAll(), entry.wallMs).targetSeq` (never `summary.lastCatalogueSeq`!).
+   - **`V08`:** Switch `performTreeExport` to `store.exportAllCsvVerified(writerProvider, readBackProvider)`, tracking each created `documentUri` in a local map keyed by `fileName` so `readBackProvider(fileName)` opens `resolver.openInputStream(createdUri)` after the `Writer` closes! Report `"ok files=... rows=... verified=true"` only when `ExportSummary.parityVerified == true` (fail loudly as `"failed"` on `ExportParityException`).
+   - **`V09`:** Maintain background-populated `@Volatile var cachedBootCount: Int? = null` (refreshed on `reflect-collector` executor) and `ConcurrentHashMap<UserHandle, Long>` `userSerialCache` (populated on background thread during `refreshStatus()` / `startCatalogue()` / `CatalogueTracker` scan — add optional `onProfileSerialResolved: ((UserHandle, Long?) -> Unit)?` or read `userManager.getSerialNumberForUser` inside a background helper on `reflect-collector` so zero `Settings`/`UserManager` IPC runs on the UI thread!). Expose `cachedBootCount(): Int?` and `cachedUserSerial(user: UserHandle): Long?`. Pass `bootCountProvider = { cachedBootCount() }` to `CatalogueTracker` too!
+   - **`V10`:** Add `importUsageOverlap1h(onDone)` delegating to a shared `performImport(ImportMode.OVERLAP_1H, onDone)` (reusing `performImport(ImportMode.INCREMENTAL, onDone)` for `importUsageNow`).
+   - Preserve zero background polling, zero services, zero network, zero Logcat inventory/package/serial dumps, and no permanent `Activity` retention.
+4. **`HomeActivity.kt` & `LauncherScreen.kt`:**
+   - `HomeActivity.kt`: pass `bootCountProvider = { coordinator.cachedBootCount() }` to `ProbeLog` and `AppLaunch`, `userSerialProvider = { user -> coordinator.cachedUserSerial(user) }` to `AppLaunch`, and wire `onImportUsageOverlap1h = { importUsageOverlap1h() }`. Keep `probe.unregister()` before `probe.onBoundaryEvent = null`, `EXTRA_LOCAL_ONLY`, Back consumption, recovery, and all 9 callbacks intact.
+   - `LauncherScreen.kt`: add minimal `"Re-import last 1h"` button right after `"Import usage events"` (keep alphabetical list 100% pure).
+5. **Production-path regression checks:**
+   - **`CollectorCoordinatorChecks.kt` (new, pure Kotlin `main()`):**
+     - `V01`: reproduce and verify `Import A → open B → return Home (stale 'resolved' A!) → Import B → reconciled to B`, plus `pendingImport → resolved` and `missingUsageAccess → resolved`!
+     - `V04`: `partial` batch end `200` after `success` end `100` → next `INCREMENTAL` starts at `100` (not `200`!); `failed`/`permissionDenied` never advance watermark.
+     - `V05`: unfiltered `[300, 150]` around `homeEntry = 200` via `resolveSessionContextAndCatalogue` returns `clockJump` + `prevAppAgeMs == null`.
+     - `V07` + `V02`: entry at `wallMs = 200` with catalogue `(1, 100, A), (2, 300, B), (3, 150, C)` gets `targetSeq = 3` (not latest async seq `4` at `500`), zero leakage of `B`.
+     - `V10`: `OVERLAP_1H` starts at `now - 1h` with `previousQueryEndWallMs = lastSuccessEnd`; >24h elapsed `INCREMENTAL` caps window at `24h` (`start > lastSuccessEnd`, producing honest `unqueriedGap`).
+     - `hasUnverifiedExclusions == true` produces `gapFlagToMerge = "unverifiedExclusions"`.
+   - **`CollectorIntegrationChecks.kt`:** update `checkFullFiveFileCsvExportParityAndTamperDetection` to verify **all 5** exported buffers through `CsvExporter.verifyWrittenStream` (real `ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))` read-back!) before calling `CsvExporter.verifyExportParity`, AND add full-pipeline regression checks for **`V02`** (out-of-order batch excluded at `atWallMs`), **`V03`** (`skippedEntryCount > 0` emits `GAP`, zero false `REMOVED`), and **`V08`** (discarded read-back stream rejected with `ExportParityException`)!
+
+### Checks, APK inspection & handoff
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt LauncherScreenChecksKt SelectionChecksKt CollectorStorageChecksKt UsageImportChecksKt CatalogueChecksKt CollectorCoordinatorChecksKt CollectorIntegrationChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+APK="app/build/outputs/apk/debug/app-debug.apk"
+sha256sum "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "$APK"
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
+```
+
+Verify **all 8** standalone JVM suites PASS, `0` lint errors, zero unapproved permissions/services/static receivers/network/polling, zero `component=`/`userSerial=` in Logcat lines, and note `:app:testDebugUnitTest` executes `0` JUnit tests. Commit implementation + checks first, then Wave 3B Progress separately; mark at most **ready for integration**. No device/ADB access, no merge/push, leave worktree intact.
+
+### Wave 3B Progress
+
+Status: assigned (Wave 3B — awaiting owner dispatch).

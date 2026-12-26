@@ -2,10 +2,10 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3A).
-- Status: **AWAITING_WORKER_HANDOFFS**. Codex independent review returned **BLOCKED** on candidate `ed6d0be8a096052f1fb8c6d5e633e80a231ab48c` (6 High, 4 Medium: `V01`–`V10`). Owner authorized focused Correction Wave 3.
-- Next permitted action: Owner dispatches Wave 3A workers 1–4 (`agent1-w3`..`agent4-w3`) in their isolated worktrees below. Orchestrator integrates Wave 3A, dispatches Wave 3B (`agent1-w3b`), rebuilds a new candidate APK, and submits to Codex for independent reverification. No Build 004, device testing, or collection authorized.
-- Current gate: Resolve `V01`–`V10` + additional evidence limits → new candidate APK → Codex independent reverification → supervised C12 `B03-01`–`B03-12` validation & owner acceptance.
+- Owner-authorized stage: **Build 003 — Data Collector** (Correction Wave 3B).
+- Status: **AWAITING_WORKER_HANDOFFS** (Wave 3A integrated; Wave 3B dispatched manually).
+- Next permitted action: Owner dispatches Wave 3B worker (`agent1-w3b`) in `/home/muzammilck/Projects/reflect-worktrees/build003-wave3b-agent1`. Orchestrator integrates Wave 3B, builds/checks the corrected candidate APK + all 8 JVM suites, and submits to Codex for independent reverification against `V01`–`V10`. No Build 004, device testing, or collection authorized.
+- Current gate: Wave 3B integration → fresh Build 003 candidate APK → Codex independent reverification → supervised C12 `B03-01`–`B03-12` validation & owner acceptance.
 - Collection clock: NOT STARTED.
 
 ### Build 003 — coordination
@@ -303,6 +303,17 @@ Inspect actual code, diffs, APK, lint report, and standalone checks: (1) scope, 
   - `agent4-w3` (`reflect/build003/agent4-w3`, `/home/muzammilck/Projects/reflect-worktrees/build003-wave3-agent4`): `CollectorIntegrationChecks.kt` fixture reconciliation + `V05` unfiltered check; `B03-01`–`B03-12` + Steps 1–8 procedure reconciliation for `V01`/`V04`/`V06`/`V08`/`V10` (`docs/build003/agent4/TASK.md`).
 - **Blocked Wave 3B (`agent1-w3b`, no branch/worktree yet):** wire `CollectorCoordinator.kt` (+ pure-Kotlin `CollectorCoordinatorLogic.kt` + `CollectorCoordinatorChecks.kt`), `HomeActivity.kt`, `LauncherScreen.kt` (`"Re-import last 1h"`), and `CollectorIntegrationChecks.kt` real read-back verification against integrated Wave 3A (`V01`, `V04`, `V05`, `V07`, `V08`, `V09`, `V10`, `importAvailable`, `hasUnverifiedExclusions`, cached `bootCount`/`userSerial`), rebuild fresh Build 003 candidate APK, run all 8 JVM suites, and submit to Codex for independent reverification.
 - No orchestrator implementation performed. Collection clock: **NOT STARTED**.
+
+## 2026-12-26 — Build 003 Wave 3A integrated (`6a38b16`) and Wave 3B prepared
+
+- **Wave 3A merged `--no-ff` onto `main` at `6a38b1604851c5aefc3578c4de35049e52d7fd19`** (zero conflicts; order `1 → 2 → 3 → 4`):
+  - `agent1-w3`: `e703478` (`72e889b → 8622e35`) — `V06` (`Selection.kt` removes `component=`/`userSerial=` from Logcat), `V09` (non-blocking providers in `ProbeLog`/`AppLaunch`), `HomeActivity` unregister order + `EXTRA_LOCAL_ONLY`.
+  - `agent2-w3`: `3af5a34` (`ff9b866 → 7ccbd1f`) — `V08` (streaming RFC-4180 + SHA-256 read-back verification in `CsvExporter` + `exportAllCsvVerified`), `V09` (`submitSync` single-writer `insertUsageImportBatch`), `V05`/`V04`/`V01`/`V07` store APIs.
+  - `agent3-w3`: `21fb901` (`284900e → 665499c`) — `V02` (per-batch `effectiveWallMs <= atWallMs` filtering + `outOfOrderFutureBatchExcluded`), `V03` (`skippedEntryCount` `GAP` safety), `V07` (post-enumeration scan timestamps).
+  - `agent4-w3`: `6a38b16` (`bee9413 → 8725f58`) — `CollectorIntegrationChecks.kt` honest clock-jump fixture parity + unfiltered `V05` check; `B03-01`–`B03-12` + Steps 1–8 procedure aligned (`15/15` `bash -n` OK).
+- **Integrated Wave 3A checks on `6a38b16`:** Offline `./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:lintDebug` passed (`BUILD SUCCESSFUL in 1m 33s`, 11 executed / 16 up-to-date; `:app:assembleDebug` skipped so preserved candidate APK `2ee6e54b...` remains untouched). Fresh `lint-results-debug.txt` (`08:03:03`): `0 errors, 13 warnings`. Six unaffected standalone JVM suites passed: `HomeSessionChecksKt` PASS, `LauncherScreenChecksKt` PASS, `SelectionChecksKt` PASS (11), `CollectorStorageChecksKt` PASS (8), `UsageImportChecksKt` PASS, `CatalogueChecksKt` PASS (9). `CollectorIntegrationChecksKt` awaits Wave 3B read-back update.
+- **Extra `V01` edge case caught during Gate B review:** `CollectorStore.querySessionsForContextReconciliation()` skips `context_status = 'resolved'`, which would miss `Import A → open B → return Home (resolves stale A) → Import B`. Assigned to Wave 3B (`agent1-w3b`) to widen reconciliation by `fromEntryWallMs`.
+- **Wave 3B dispatch:** Contract added to `docs/build003/agent1/TASK.md` (single writer `agent1-w3b`, branch `reflect/build003/agent1-w3b`, worktree `/home/muzammilck/Projects/reflect-worktrees/build003-wave3b-agent1`). Prior worktrees remain intact. Collection clock: **NOT STARTED**.
 
 ## Append future entries
 
