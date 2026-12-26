@@ -2,12 +2,11 @@
 
 ## Active build — sole authorization record
 
-- Owner-authorized stage: **Build 003 — Data Collector**. Codex takes over lead orchestration and integration from Gemini Helium.
-- **AWAITING_OWNER_REVIEW** on `main`. Supervised C12 run ended with stock Home restored, REFLECT stopped and Usage access off. B03-11's prescribed kill remains blocked. The owner accepted the fresh independent result **READY FOR SUPERVISED C12 TESTING** for `bddea9f991bd3a3894dfc2eea0060590a167d921`, APK SHA-256 `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`.
-- Owner authorization covers Build 003 B03-01–B03-12 supervised testing and state recording only. Preserve the reviewed APK. No implementation, Build 004 or gate acceptance authorized. Experiment 001 collection is **NOT STARTED**.
-- **Mandatory pre-collection correction for Build 004** — prevent permanent catalogue unlinking after reboot or null boot identity. Preserve uncertain historical gaps, restore defensible links for subsequent entries and prove zero future leakage from exported evidence.
+- **Build 004 — System Validation** authorized by the owner on 2026-12-26. Gate A planning on `main`. Codex orchestrates and integrates under AGENTS.md. The prior implementation exception has expired.
+- **Mandatory before collection** — recover historical catalogue linkage for later entries after reboot or unknown boot identity. Preserve uncertain earlier gaps and prove zero future leakage using exported evidence.
+- **Experiment 001 collection is NOT STARTED.** No device operations during kickoff. The implementation and schemas remain provisional pending validation, independent review and owner approval. Only explicit final owner approval can start the 14-day clock.
 
-### Build 003 — coordination
+### Build 003 — archived coordination
 
 - Integration branch `main`. Build 002 closed at `649d5791b622df12c2b24921abf6d02799beceaa` (Build 002 APK SHA-256 `2fe8362a7b51e997299fa8a204ef443326b986bab25fe79c13a2a7c8340209cd` at closure). See the chronological entries below for Waves 2–3 and final integration.
 - **Wave 1 integrated on `main` at `7f2f29c`** (zero conflicts; order `1 → 2 → 3 → 4`):
@@ -426,6 +425,12 @@ done
 | B03-12 | PASS | APK audit and final recovery confirmed. |
 
 **Stopped for owner review.** Carry these limits into Build 004 alongside the mandatory pre-collection catalogue repair and earlier carryovers. No Build 003 acceptance, Build 004 start or Experiment 001 collection authorized.
+
+## 2026-12-26 — Owner closed Build 003 and authorized Build 004
+
+- The owner accepted Build 003 with the independent readiness result, supervised C12 evidence and all recorded limitations at `0f6c5ab967276cc557cc4e92be2bb6e37dbf3d95`. **8 PASS, 3 PARTIAL (B03-05/08/10), 1 BLOCKED (B03-11)**. Controlled shutdown and restart passed separately. Abrupt process death remains unverified after the OEM permission denial. Stock Home restored, REFLECT stopped, Usage access off at the end of testing.
+- Reviewed candidate `bddea9f991bd3a3894dfc2eea0060590a167d921`. Preserved the existing debug APK and made a byte-identical archive at `~/.cache/reflect-build001/archive/build003-bddea9f-app-debug.apk`. `cmp` passed and SHA-256 matched `c288f7ccfe6ac84402722455b2d5e4913681218747972898dce845df379ecab1`. Prior worktrees, validation evidence, local diagnostics and exports remain untouched.
+- Build 004 inherits the physical matrix above, Build 002 C12-08–19 and earlier evidence limits, provisional F2, F3/F6/F7/F8, temporal ties, identity, OEM exclusions, export and recovery questions. C12-20 is safety-skipped. No physical power button, reboot, permission bypass or unsafe process manipulation. The owner authorized System Validation only. The additional post-Build 004 Codex audit remains due alongside independent review.
 
 ## Append future entries
 
