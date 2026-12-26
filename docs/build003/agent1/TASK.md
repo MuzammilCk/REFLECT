@@ -429,4 +429,82 @@ Verify **all 8** standalone JVM suites PASS, `0` lint errors, zero unapproved pe
 
 ### Wave 3B Progress
 
-Status: assigned (Wave 3B — awaiting owner dispatch).
+Status: **ready for integration** (Wave 3B).
+
+#### Baseline and implementation commit
+
+- Baseline HEAD verified before editing: `2eede43749b309a7c0b5d04efa795042c0b46099` on branch `reflect/build003/agent1-w3b` (clean status).
+- Implementation + checks commit: `4977af00b2c7c936dbf10a0e73c872878a8dea62` (7 files: `CollectorStore.kt`, `CollectorCoordinatorLogic.kt` (new), `CollectorCoordinator.kt`, `HomeActivity.kt`, `LauncherScreen.kt`, `CollectorCoordinatorChecks.kt` (new), `CollectorIntegrationChecks.kt`).
+
+#### Changes
+
+- `CollectorStore.kt`: **V01** — widened `querySessionsForContextReconciliation(fromEntryWallMs: Long? = null)` to include `entry_wall_ms >= ?` when provided so stale `'resolved'` rows covered by a newly imported window are reconciled (e.g. `Import A -> open B -> return Home -> Import B`). Preserved zero-arg compatibility; no other changes in `CollectorStore.kt`.
+- `CollectorCoordinatorLogic.kt` (new, pure Kotlin — zero Android imports): added `ImportMode` (`INCREMENTAL` capped at 24h from `lastCompletedEndWallMs`, `OVERLAP_1H` from `now - 1h` retaining `previousQueryEndWallMs`), `computeNextImportWindow`, `shouldReconcileSession`, `resolveSessionContextAndCatalogue` (unfiltered `allEvents` + entry-bounded `CatalogueLogic.reconstructAtWallMsWithStatus.targetSeq` + `gapFlagToMerge = "unverifiedExclusions"` when `hasUnverifiedExclusions == true`), `computeSessionContextUpdate` (including honest `clockJump` updates, gap-only merge, and idempotent `null` return), and shared row-to-record mappers.
+- `CollectorCoordinator.kt`:
+  - **V01**: runs `reconcileSessionsAfterImport(window.startWallMs)` after every `success` or `partial` import using `store.querySessionsForContextReconciliation(fromEntryWallMs = window.startWallMs)` and `store.updateSessionContext(...)`, merging `"unverifiedExclusions"` into `gap_flag` (and writing it at `persistEntry` too). Aborts reconciliation on DB read exceptions rather than overwriting valid rows.
+  - **V04**: switched watermark query to `store.queryLastCompletedImportEnd()` (`status = 'success'` only); switched `importAvailable` to `store.hasSuccessfulOrPartialImport()`.
+  - **V05**: switched context queries to `store.queryAllUsageEventsForContext()` (no `WHERE event_wall_ms <= ?` strip).
+  - **V07**: resolved `catalogue_seq` via entry-bounded `CatalogueLogic.reconstructAtWallMsWithStatus` on both `persistEntry` and reconciliation (never `summary.lastCatalogueSeq`).
+  - **V08**: switched `performTreeExport` to `store.exportAllCsvVerified(writerProvider, readBackProvider)` using a `createdUris` map and `resolver.openInputStream(documentUri)` after the `Writer` closes; reports `"ok files=... rows=... verified=true"` only when `summary.parityVerified == true` (fails loudly as `"failed"` on `ExportParityException` or any other exception).
+  - **V09**: added background-populated `@Volatile cachedBootCountValue` and `ConcurrentHashMap<UserHandle, Long> userSerialCache` warmed on `reflect-collector` executor (init, `startCatalogue`, `buildSnapshot`, and import), exposed `cachedBootCount()` and `cachedUserSerial(user)`, and passed `bootCountProvider = { cachedBootCount() }` to `CatalogueTracker`.
+  - **V10**: added `importUsageOverlap1h(onDone)` sharing `performImport(mode, onDone)` with `importUsageNow(onDone)`.
+- `HomeActivity.kt`: passed cached `bootCountProvider` to `ProbeLog` and `AppLaunch`, passed cached `userSerialProvider` to `AppLaunch`, and wired `onImportUsageOverlap1h = { importUsageOverlap1h() }`. Preserved `probe.unregister()` before `probe.onBoundaryEvent = null`, `EXTRA_LOCAL_ONLY`, Back consumption, recovery controls, and all 9 callbacks.
+- `LauncherScreen.kt`: added `"Re-import last 1h"` button immediately after `"Import usage events"` (with defaulted `onImportUsageOverlap1h = {}`). Alphabetical app list remains untouched and pure.
+- `CollectorCoordinatorChecks.kt` (new, pure Kotlin `main()`): 6 checks covering **V01** (stale `'resolved'` A -> B, `pendingImport`/`missingUsageAccess`/`noPriorRealApp`/`null`, idempotency, gap-only merge), **V04** (`partial`/`failed`/`permissionDenied` do not advance watermark, first-import 24h window, backward clock jump), **V05** (unfiltered `[300, 150]` around `homeEntry = 200` -> `clockJump` + `prevAppAgeMs == null`), **V07+V02** (entry at `200` gets `targetSeq = 3`, no leakage of `B`/`D`, stale `4 -> 3` update), **V10** (`OVERLAP_1H` window and >24h `INCREMENTAL` cap producing honest `unqueriedGap`), and `hasUnverifiedExclusions -> gapFlagToMerge`.
+- `CollectorIntegrationChecks.kt`: verified all 5 exported CSV buffers via `CsvExporter.verifyWrittenStream` with real UTF-8 `ByteArrayInputStream` read-back before `CsvExporter.verifyExportParity`; added full-pipeline **V02** (`outOfOrderFutureBatchExcluded`), **V03** (`skippedEntryCount > 0` emits `GAP`, zero false `REMOVED` even with `forceSnapshot = true`), and **V08** (unverified results, discarded empty read-back stream, and fabricated all-zero SHA-256 digest all throw `ExportParityException`) checks (9 checks total).
+
+#### Commands and actual results
+
+```sh
+export CACHE="$HOME/.cache/reflect-build001"
+export JAVA_HOME="$CACHE/jdk" ANDROID_HOME="$CACHE/sdk" GRADLE_USER_HOME="$CACHE/gradle-home"
+./gradlew --offline --no-daemon --max-workers=2 :app:assembleDebug :app:compileDebugUnitTestKotlin :app:lintDebug
+# BUILD SUCCESSFUL in 2m 14s (45 actionable tasks: 45 executed; pre-existing platform-tools cache warning)
+
+STDLIB=$(find "$GRADLE_USER_HOME/caches" -name 'kotlin-stdlib-2.0.21.jar' | head -n 1)
+CPBASE="app/build/tmp/kotlin-classes/debug:app/build/tmp/kotlin-classes/debugUnitTest:$STDLIB"
+for entry in HomeSessionChecksKt LauncherScreenChecksKt SelectionChecksKt CollectorStorageChecksKt UsageImportChecksKt CatalogueChecksKt CollectorCoordinatorChecksKt CollectorIntegrationChecksKt; do
+  "$JAVA_HOME/bin/java" -cp "$CPBASE" "com.reflect.launcher.$entry"
+done
+# HomeSessionChecks: PASS
+# LauncherScreenChecks: PASS
+# SelectionChecks: PASS (11 checks)
+# CollectorStorageChecks: PASS (8 checks)
+# UsageImportChecks: PASS
+# CatalogueChecks: PASS (9 checks)
+# CollectorCoordinatorChecks: PASS (6 checks)
+# CollectorIntegrationChecks: PASS (9 checks)
+
+APK="app/build/outputs/apk/debug/app-debug.apk"
+sha256sum "$APK"
+# e0e170ba4da087d8cc7d2e0f4df6e5fa670e0091ed750174e2e347ca43432244  app/build/outputs/apk/debug/app-debug.apk
+"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+# Verifies; v2 true; v1/v3/v3.1/v4 false; Number of signers: 1
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "$APK"
+# package: com.reflect.launcher
+# uses-permission: name='android.permission.PACKAGE_USAGE_STATS' (only)
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$APK" | grep -E '^(package:|application:|application-label:)'
+# package: name='com.reflect.launcher' versionCode='3' versionName='003' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+# application: label='REFLECT Data Collector' icon=''
+"$ANDROID_HOME/build-tools/34.0.0/aapt2" dump xmltree "$APK" --file AndroidManifest.xml
+# minSdkVersion=30, targetSdkVersion=35, PACKAGE_USAGE_STATS only, <queries> MAIN+LAUNCHER outside <application>,
+# allowBackup=false, single exported singleTask HomeActivity with enableOnBackInvokedCallback=false,
+# zero services, static receivers, or providers.
+```
+
+- Lint (`app/build/reports/lint-results-debug.txt`): `0 errors, 12 warnings` (3 pre-existing manifest warnings + 9 pre-existing `SetTextI18n` warnings in `LauncherScreen.kt`; 0 new warnings in touched files).
+- `:app:testDebugUnitTest` executes `0` JUnit tests (no JUnit dependency in the offline cache); the 8 standalone JVM suites above are the executed test evidence.
+- Static checks: zero `import android` in `CollectorCoordinatorLogic.kt`, `CollectorCoordinatorChecks.kt`, and `CollectorIntegrationChecks.kt`; zero `Settings.Global`/`UserManager`/`getSerialNumberForUser` in `ProbeLog.kt` and `AppLaunch.kt`; zero `component=`/`userSerial=` in `Selection.kt`; zero `WorkManager`/`JobScheduler`/`AlarmManager`/network/Logcat dumps in `CollectorCoordinatorLogic.kt`, `CollectorCoordinator.kt`, `HomeActivity.kt`, and `LauncherScreen.kt`.
+- Stage/commit checks on `4977af00b2c7c936dbf10a0e73c872878a8dea62`: `git diff --cached --name-only` showed only the 7 assigned code/test files; `git diff --cached --check` clean; privacy scan clean.
+
+#### Unrun checks
+
+- No physical C12 / ADB / Logcat verification; `UsageStatsManager` import/re-import, SAF read-back verification (`openInputStream` after `Writer.close()`), background cache timing, and `CollectorStore` SQLite execution remain unverified on device/emulator.
+- No Android runtime/Robolectric tests exist for `CollectorCoordinator`, `CollectorStore`, `HomeActivity`, `LauncherScreen`, `ProbeLog`, `AppLaunch`, or `CatalogueTracker`.
+- `:app:testDebugUnitTest` executes `0` JUnit tests.
+
+#### Blockers and handoff notes
+
+- No blockers. Waves 1, 2, and 3A sections above preserved verbatim. Zero manifest/Gradle/dependency edits, zero device/ADB access, zero merge/push, zero collection.
+- Note: `cachedBootCount()` and `cachedUserSerial()` warm asynchronously on `reflect-collector`; an event firing immediately on cold start before the first cache refresh records `null` rather than blocking the UI thread or guessing `0`.
+- Handoff: worktree left intact; final `git status --short --branch` after this progress commit reported in the handoff response.
