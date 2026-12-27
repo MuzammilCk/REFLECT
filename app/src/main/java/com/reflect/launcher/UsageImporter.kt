@@ -211,7 +211,6 @@ internal object UsageImporter {
                 bootCount = bootCount,
                 rawEvents = rawEvents,
                 previousQueryEndWallMs = previousQueryEndWallMs,
-                batchOrder = batchSeq,
                 statusOverride = UsageImportLogic.STATUS_PARTIAL,
                 failureCategory = interruptedFailureCategory,
                 extraGapNotes = listOf(GAP_PARTIAL_ITERATION_INTERRUPTED)
@@ -229,8 +228,7 @@ internal object UsageImporter {
             utcOffsetMs = utcOffsetMs,
             bootCount = bootCount,
             rawEvents = rawEvents,
-            previousQueryEndWallMs = previousQueryEndWallMs,
-            batchOrder = batchSeq
+            previousQueryEndWallMs = previousQueryEndWallMs
         )
     }
 }

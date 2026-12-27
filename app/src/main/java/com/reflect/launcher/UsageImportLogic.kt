@@ -42,6 +42,7 @@ internal object UsageImportLogic {
     const val CTX_MISSING_USAGE_ACCESS = "missingUsageAccess"
     const val CTX_NO_PRIOR_REAL_APP = "noPriorRealApp"
     const val CTX_CLOCK_JUMP = "clockJump"
+    const val CTX_AMBIGUOUS_USAGE_ORDER = "ambiguousUsageOrder"
     const val CTX_PENDING_IMPORT = "pendingImport"
     const val CTX_UNVERIFIED_EXCLUSIONS = "unverifiedExclusions"
 
@@ -227,7 +228,7 @@ internal object UsageImportLogic {
         bootCount: Long?,
         rawEvents: List<RawUsageEvent>,
         previousQueryEndWallMs: Long? = null,
-        batchOrder: Long? = batchSeq,
+        batchOrder: Long? = null,
         statusOverride: String? = null,
         failureCategory: String? = null,
         extraGapNotes: List<String> = emptyList()
@@ -488,12 +489,7 @@ internal object UsageImportLogic {
             // an earlier event in another batch would flag a false clockJump.
             for (batchEvents in events.groupBy { it.importBatchId }.values) {
                 if (batchEvents.size <= 1) continue
-                val orderedByStream = batchEvents.sortedWith(
-                    compareBy<UsageEventRecord>(
-                        { it.batchOrder ?: Long.MIN_VALUE },
-                        { it.originalOrderIndex }
-                    )
-                )
+                val orderedByStream = batchEvents.sortedBy { it.originalOrderIndex }
                 var sawAfterHome = false
                 for (event in orderedByStream) {
                     if (event.eventWallMs > homeEntryWallMs) {
@@ -507,21 +503,41 @@ internal object UsageImportLogic {
             }
         }
 
-        var best: UsageEventRecord? = null
+        // An index orders one original stream only. Imports can overlap, restart or
+        // deduplicate part of a retry. Neither their IDs nor SQLite insertion order
+        // establish which event happened last at the same wall millisecond.
+        var latestMs = Long.MIN_VALUE
+        val latest = mutableListOf<UsageEventRecord>()
         for (event in events) {
-            if (event.eventType != EVENT_ACTIVITY_RESUMED) continue
-            if (event.packageName.isBlank()) continue
-            if (event.eventWallMs > homeEntryWallMs) continue
+            if (event.eventType != EVENT_ACTIVITY_RESUMED || event.packageName.isBlank()) continue
+            if (event.eventWallMs > homeEntryWallMs || event.eventWallMs < latestMs) continue
             if (exclusionPolicy.isExcluded(event.packageName, event.className)) continue
-
-            if (best == null || isLaterCandidate(event, best)) {
-                best = event
+            if (event.eventWallMs > latestMs) {
+                latest.clear()
+                latestMs = event.eventWallMs
             }
+            latest.add(event)
         }
-
-        if (best == null) {
+        if (latest.isEmpty()) {
             val status = if (inStreamClockJump) CTX_CLOCK_JUMP else CTX_NO_PRIOR_REAL_APP
             return emptyContext(status, exclusionPolicy.version, unverifiedFlag)
+        }
+
+        // Only callers supplying explicit order have comparable batches. In the
+        // persisted/exported path batchOrder is always null. Keep all possible
+        // winners, including conflicting equal indices, until identity agrees.
+        val best = if (latest.size == 1) latest.first() else {
+            val maxOrder = latest.mapNotNull { it.batchOrder }.maxOrNull()
+            val winners = latest.filter { it.batchOrder == null || it.batchOrder == maxOrder }
+                .groupBy { it.importBatchId }.values.flatMap { stream ->
+                    val last = stream.maxOf { it.originalOrderIndex }
+                    stream.filter { it.originalOrderIndex == last }
+                }
+            val first = winners.first()
+            if (winners.any { it.packageName != first.packageName || it.className != first.className }) {
+                return emptyContext(CTX_AMBIGUOUS_USAGE_ORDER, exclusionPolicy.version, unverifiedFlag)
+            }
+            first
         }
 
         val ageMs = if (inStreamClockJump) {
@@ -542,18 +558,6 @@ internal object UsageImportLogic {
             hasUnverifiedExclusions = unverifiedFlag,
             userSerial = null
         )
-    }
-
-    private fun isLaterCandidate(candidate: UsageEventRecord, current: UsageEventRecord): Boolean {
-        if (candidate.eventWallMs != current.eventWallMs) {
-            return candidate.eventWallMs > current.eventWallMs
-        }
-        val candidateBatch = candidate.batchOrder ?: Long.MIN_VALUE
-        val currentBatch = current.batchOrder ?: Long.MIN_VALUE
-        if (candidateBatch != currentBatch) {
-            return candidateBatch > currentBatch
-        }
-        return candidate.originalOrderIndex > current.originalOrderIndex
     }
 
     private fun appendUnqueriedGapNote(

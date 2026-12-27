@@ -15,23 +15,27 @@ public class SQLiteDatabase {
     final BufferedReader response;
     boolean commit;
 
-    SQLiteDatabase() {
+    SQLiteDatabase(java.nio.file.Path file) {
         try {
             process = new ProcessBuilder("python3", "-I", "-B", "-u", "-c", """
                 import base64, sqlite3, sys
-                db = sqlite3.connect(':memory:', isolation_level=None)
+                db = sqlite3.connect(sys.argv[1], isolation_level=None)
                 def decode(x):
                     return None if x == '-' else base64.b64decode(x).decode()
                 def encode(x):
                     return '-' if x is None else base64.b64encode(str(x).encode()).decode()
                 for line in sys.stdin:
                     sql, *params = map(decode, line.rstrip('\\n').split('\\t'))
-                    c = db.execute(sql, params)
+                    try:
+                        c = db.execute(sql, params)
+                    except sqlite3.Error as error:
+                        print(type(error).__name__)
+                        continue
                     rows = c.fetchall() if c.description else [(c.rowcount, c.lastrowid)]
                     print(len(rows))
                     for row in rows:
                         print('\\t'.join(map(encode, row)))
-                """).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                """, file == null ? ":memory:" : file.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
             request = new PrintWriter(process.getOutputStream(), true);
             response = process.inputReader();
         } catch (IOException e) { throw new UncheckedIOException(e); }
@@ -57,7 +61,11 @@ public class SQLiteDatabase {
             request.print(encode(sql));
             for (Object p : params) request.print("\t" + encode(p));
             request.println();
-            int count = Integer.parseInt(response.readLine());
+            String result = response.readLine();
+            if (result == null || result.endsWith("Error")) {
+                throw new IllegalStateException("SQLite host: " + result);
+            }
+            int count = Integer.parseInt(result);
             var rows = new ArrayList<String[]>();
             while (count-- > 0) {
                 var row = response.readLine().split("\t", -1);
@@ -69,7 +77,7 @@ public class SQLiteDatabase {
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
 
-    public void execSQL(String sql) { execute(sql, List.of()); }
+    public void execSQL(String sql) { writer(); execute(sql, List.of()); }
     public void beginTransaction() { execSQL("BEGIN"); commit = false; }
     public void setTransactionSuccessful() { commit = true; }
     public void endTransaction() { execSQL(commit ? "COMMIT" : "ROLLBACK"); }
