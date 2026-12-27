@@ -55,6 +55,14 @@ NULLABLE = {
 }
 
 
+def verify_snapshot(streams: dict[str, bytes], expected: dict[str, str]):
+    """Compare all five byte streams with a separately supplied manifest."""
+    if expected.keys() != COLUMNS.keys() or streams.keys() != COLUMNS.keys():
+        raise ValueError("incomplete snapshot or manifest")
+    if any(sha256(streams[name]).hexdigest() != expected[name] for name in COLUMNS):
+        raise ValueError("snapshot digest mismatch")
+
+
 def read_streams(streams: dict[str, bytes]):
     if streams.keys() != COLUMNS.keys():
         raise ValueError("expected the five v1 exports")

@@ -1,8 +1,6 @@
 """Generated v1 fixture only. No launcher, Android storage or dataset paths."""
 
-import csv
 from datetime import date, timedelta
-from io import StringIO
 
 from .contract import COLUMNS
 from .replay import DAY, OFFSET, Plan, midnight
@@ -11,15 +9,35 @@ START = date(2032, 1, 1)
 S = midnight(START)
 PLAN = Plan(tuple(START + timedelta(days=i) for i in range(14)))
 
+# Regression manifest only. These fingerprints identify the generated inputs.
+FIXTURE_DIGESTS = {
+    "usage_events.csv": "25dd04a324388eed10f1aaf39b1bd5a15b63e6b61825c178dcff34229bbf9f99",
+    "home_sessions.csv": "805e8748c927c39e18c78c26d43cdfeff5a77475e3c6680bac53e23430874343",
+    "launch_events.csv": "04b2b901e8896934b8738eaa2ca92c23e11e7d7e69772e1a83ed292f6f0940d1",
+    "catalogue_history.csv": "d476723cbd4332848f1ca24d6c3287f4e1d46e4d52b16917c8396192a1afb779",
+    "import_log.csv": "ceadea7ebbbe56a9bb7a8f05d3d0a6a8fb1b4e3f8211e9750459acd22a25fc92",
+}
+
+
+def _field(value):
+    """Mirror the collector's CsvExporter.formatField, including null vs empty."""
+    if value is None:
+        return ""
+    text = str(value)
+    if not text or text.strip() != text or any(ch in text for ch in ',"\r\n'):
+        return '"' + text.replace('"', '""') + '"'
+    return text
+
 
 def streams(tables):
     files = {}
     for name, cols in COLUMNS.items():
-        buf = StringIO(newline="")
-        writer = csv.DictWriter(buf, fieldnames=cols, restval=None, lineterminator="\r\n", quoting=csv.QUOTE_NOTNULL)
-        writer.writeheader()
-        writer.writerows(tables[name.removesuffix(".csv")])
-        files[name] = buf.getvalue().encode("utf-8")
+        lines = [",".join(cols)]
+        for row in tables[name.removesuffix(".csv")]:
+            if row.keys() - set(cols):
+                raise ValueError("unknown fixture field")
+            lines.append(",".join(_field(row.get(c)) for c in cols))
+        files[name] = ("\r\n".join(lines) + "\r\n").encode("utf-8")
     return files
 
 

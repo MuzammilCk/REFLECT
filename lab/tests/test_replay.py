@@ -2,10 +2,10 @@ import re
 import unittest
 from unittest.mock import patch
 
-from lab.contract import COLUMNS, ROOT, Catalogue, Usage, coverage, exclusions, read_streams
+from lab.contract import COLUMNS, ROOT, Catalogue, Usage, coverage, exclusions, read_streams, verify_snapshot
 from lab.models import LEVEL
 from lab.replay import DAY, Plan, replay
-from lab.synthetic import PLAN, S, identity, streams, tables
+from lab.synthetic import FIXTURE_DIGESTS, PLAN, S, identity, streams, tables
 
 
 def fixture():
@@ -31,6 +31,16 @@ def usage(events, end=100):
 
 
 class Contract(unittest.TestCase):
+    def test_fixture_manifest_catches_valid_csv_mutation(self):
+        data = streams(tables())
+        verify_snapshot(data, FIXTURE_DIGESTS)
+        for name in data:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                changed = data[name].replace(b"Asia/Kolkata", b"Asia/Calcutta", 1)
+                verify_snapshot({**data, name: changed}, FIXTURE_DIGESTS)
+        with self.assertRaises(ValueError):
+            verify_snapshot(data, {})
+
     def test_v1_column_order_and_csv(self):
         schema = (ROOT / "app/src/main/java/com/reflect/launcher/CollectorSchema.kt").read_text()
         for name, cols in COLUMNS.items():
@@ -125,6 +135,23 @@ class CatalogueTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_v1_provenance_does_not_mask_actual_gaps(self):
+        data = tables()
+        home = data["home_sessions"][2]
+        self.assertEqual(home["gap_flag"], "unverifiedExclusions")
+        visit = run(data).visits[1]
+        self.assertTrue(visit.ranks)
+        self.assertIsNotNone(visit.previous)
+        data["import_log"][0]["gap_notes"] = f"clockJump:backfillMs={S+DAY+1001}>{S+DAY+900}"
+        unknown = run(data).visits[1]
+        self.assertEqual(unknown.context_status, "coverage")
+        self.assertIsNone(unknown.previous)
+        self.assertTrue(unknown.ranks)
+        home["gap_flag"] += ",openAcrossProcessStart"
+        self.assertEqual(run(data).visits[1].reason, "interrupted")
+        home.update(gap_flag="unverifiedExclusions,catalogueTimeUncertain", catalogue_seq=None)
+        self.assertEqual(run(data).visits[1].reason, "catalogue_gap")
+
     def test_cut_and_future_invariance(self):
         data = tables()
         baseline = run(data)
