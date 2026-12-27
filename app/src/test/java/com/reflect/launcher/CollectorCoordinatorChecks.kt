@@ -432,12 +432,15 @@ private fun checkRollbackAndUnknownCatalogueTime() {
     val history = listOf(first, later)
     check(CatalogueLogic.reconstructAtWallMsWithStatus(history, 200).targetSeq == 2L)
     check(resolve(history).catalogueSeq == 1L)
+    // A later known boot with a rolled-back wall clock cannot invalidate an old link.
+    check(resolve(listOf(first, later.copy(bootCount = 8))).catalogueSeq == 1L)
     check(CatalogueLogic.reconstructForEntry(history, 200, 200, 7)!!.candidates.map { it.packageName } == listOf("A"))
     val stale = sessionRow("run:1", 200, catalogueSeq = 2, gapFlag = "receiverDetached")
     check(CollectorCoordinatorLogic.computeSessionContextUpdate(stale, resolve(history))!!.catalogueSeq == 1L)
     for (uncertain in listOf(
         resolve(history, null), resolve(history, 8), resolve(listOf(first.copy(bootCount = null))),
-        resolve(listOf(first, later.copy(bootCount = 8))), resolve(listOf(later)),
+        resolve(listOf(first, later.copy(bootCount = null))), resolve(listOf(later)),
+        resolve(listOf(first, later.copy(bootCount = 6))),
         resolve(listOf(first.copy(effectiveElapsedRealtimeMs = -1))), resolve(emptyList()),
         resolve(listOf(first.copy(effectiveWallMs = 300), later.copy(effectiveElapsedRealtimeMs = 190)))
     )) {

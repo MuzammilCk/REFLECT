@@ -82,6 +82,7 @@ internal object CatalogueLogic {
     const val GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED = "outOfOrderFutureBatchExcluded"
     const val GAP_PROFILE_SERIAL_UNKNOWN = "profileSerialUnknown"
     const val GAP_MISSING_LABEL = "missingLabel"
+    private const val COMPLETE_SNAPSHOT_PREFIX = "completeSnapshot:"
 
     const val STATUS_OK = "ok"
     const val STATUS_OK_WITH_GAPS = "okWithGaps"
@@ -190,7 +191,11 @@ internal object CatalogueLogic {
                 "skippedEntryCount must be non-negative: ${profile.skippedEntryCount}"
             }
             val normalizedProfileSerial = normalizeUserSerial(profile.userSerial)
-            if (!profile.readSucceeded) {
+            val malformed = profile.entries.any {
+                normalizeUserSerial(it.userSerial) != normalizedProfileSerial ||
+                    it.packageName.isBlank() || it.className.isBlank()
+            }
+            if (!profile.readSucceeded || malformed || normalizedProfileSerial in succeededSerials) {
                 failedSerials.add(normalizedProfileSerial)
                 val note = profile.gapNote?.takeIf { it.isNotBlank() }
                     ?: profileReadFailedGapNote(normalizedProfileSerial)
@@ -216,6 +221,9 @@ internal object CatalogueLogic {
                 )
             } else {
                 succeededSerials.add(normalizedProfileSerial)
+                if (normalizedProfileSerial == null && profile.entries.isEmpty()) {
+                    gapRows.add(gapRecord(nextSeq, scan, null, GAP_PROFILE_SERIAL_UNKNOWN))
+                }
                 for (raw in profile.entries) {
                     rawNormalized.add(normalizeEntry(raw))
                 }
@@ -241,6 +249,16 @@ internal object CatalogueLogic {
 
         val emitted = ArrayList<CatalogueEntryRecord>()
         var hasNonGapChange = false
+        val knownTime = scan.bootCount != null && scan.bootCount >= 0 &&
+            scan.effectiveWallMs >= 0 && scan.effectiveElapsedRealtimeMs >= 0
+        val complete = knownTime && gapRows.isEmpty() && null !in succeededSerials &&
+            currentByAppId.isNotEmpty()
+        val prior = previousHistory.maxByOrNull { it.catalogueSeq }
+        // A no-op with lost identity must still break the chain, so the next clean
+        // observation re-establishes membership even when the list never changed.
+        if (!knownTime && prior != null && prior.bootCount != scan.bootCount && gapRows.isEmpty()) {
+            gapRows.add(gapRecord(nextSeq, scan, null, "catalogueTimeUncertain"))
+        }
 
         when {
             !hasPriorNonGap -> {
@@ -250,14 +268,30 @@ internal object CatalogueLogic {
                 }
             }
 
+            complete && (scan.forceSnapshot || previousActive.isEmpty() ||
+                previousActive.values.any { it.userSerial !in succeededSerials } ||
+                needsBaseline(previousHistory, scan)) -> {
+                // Export an explicit replacement, never infer REMOVED for absent profiles.
+                // A legacy/partial SNAPSHOT only covers its readable profiles. Every row
+                // of a complete one carries the same expected batch size in gap_note.
+                val marker = COMPLETE_SNAPSHOT_PREFIX + currentByAppId.size
+                for (entry in currentByAppId.values) {
+                    val note = listOfNotNull(entry.gapNote, marker).joinToString(",")
+                    emitted.add(entryRecord(nextSeq, scan, CHANGE_SNAPSHOT, entry.copy(gapNote = note), 1))
+                }
+                hasNonGapChange = true
+            }
+
             scan.forceSnapshot -> {
                 for (entry in currentByAppId.values) {
-                    emitted.add(entryRecord(nextSeq, scan, CHANGE_SNAPSHOT, entry, isLaunchable = 1))
+                    // An unknown serial cannot authorize replacement of another unknown profile.
+                    val type = if (entry.userSerial == null) CHANGE_UPDATED else CHANGE_SNAPSHOT
+                    emitted.add(entryRecord(nextSeq, scan, type, entry, isLaunchable = 1))
                     hasNonGapChange = true
                 }
                 // Explicitly remove prior entries only for cleanly read profiles that no longer contain them.
                 for (prev in previousActive.values) {
-                    if (prev.userSerial in succeededSerials && prev.appId !in currentByAppId) {
+                    if (prev.userSerial != null && prev.userSerial in succeededSerials && prev.appId !in currentByAppId) {
                         emitted.add(removedRecord(nextSeq, scan, prev))
                         hasNonGapChange = true
                     }
@@ -280,7 +314,7 @@ internal object CatalogueLogic {
                 }
                 // CRITICAL: never mark entries REMOVED unless their profile was cleanly read in this scan.
                 for (prev in previousActive.values) {
-                    if (prev.userSerial in succeededSerials && prev.appId !in currentByAppId) {
+                    if (prev.userSerial != null && prev.userSerial in succeededSerials && prev.appId !in currentByAppId) {
                         emitted.add(removedRecord(nextSeq, scan, prev))
                         hasNonGapChange = true
                     }
@@ -289,6 +323,9 @@ internal object CatalogueLogic {
         }
 
         emitted.addAll(gapRows)
+        if (emitted.isEmpty() && currentByAppId.isEmpty()) {
+            emitted.add(gapRecord(nextSeq, scan, null, "emptyCatalogue"))
+        }
         if (emitted.isEmpty()) {
             return CatalogueDiffResult(
                 catalogueSeq = null,
@@ -301,7 +338,7 @@ internal object CatalogueLogic {
         return CatalogueDiffResult(
             catalogueSeq = nextSeq,
             rows = emitted.sortedWith(recordOrderComparator),
-            hasGap = gapRows.isNotEmpty(),
+            hasGap = emitted.any { it.changeType == CHANGE_GAP },
             changed = hasNonGapChange,
         )
     }
@@ -340,6 +377,7 @@ internal object CatalogueLogic {
 
         for (seq in sortedSeqs) {
             val batch = bySeq.getValue(seq).sortedWith(recordOrderComparator)
+            if (isCompleteSnapshot(batch)) active.clear()
             var wholeBatchGap = false
             val batchGapSerials = HashSet<Long?>()
             for (row in batch) {
@@ -421,10 +459,59 @@ internal object CatalogueLogic {
         atWallMs: Long,
     ): List<CandidateApp> = reconstructAtWallMsWithStatus(history, atWallMs).candidates
 
+    // A batch is a single observation. A profile-scoped or partially exported
+    // SNAPSHOT cannot stand in for all launchable apps.
+    private fun validBatch(batch: List<CatalogueEntryRecord>): Boolean {
+        val first = batch.first()
+        val ids = HashSet<String>()
+        return first.catalogueSeq > 0 && first.bootCount != null && first.bootCount >= 0 &&
+            first.effectiveWallMs >= 0 && first.effectiveElapsedRealtimeMs >= 0 &&
+            batch.all {
+                it.bootCount == first.bootCount && it.effectiveWallMs == first.effectiveWallMs &&
+                    it.effectiveElapsedRealtimeMs == first.effectiveElapsedRealtimeMs &&
+                    normalizeUserSerial(it.userSerial) != null && it.packageName.isNotBlank() &&
+                    it.className.isNotBlank() && it.historicalLabel.isNotBlank() &&
+                    it.appId == buildAppId(it.packageName, it.className, it.userSerial) &&
+                    ids.add(it.appId) && it.isLaunchable == (if (it.changeType == CHANGE_REMOVED) 0 else 1)
+            }
+    }
+
+    private fun isCompleteSnapshot(batch: List<CatalogueEntryRecord>): Boolean {
+        val marker = COMPLETE_SNAPSHOT_PREFIX + batch.size
+        return batch.all {
+            it.changeType == CHANGE_SNAPSHOT &&
+                (it.gapNote == marker || it.gapNote == "$GAP_MISSING_LABEL,$marker")
+        } && validBatch(batch)
+    }
+
+    private fun isBaseline(batch: List<CatalogueEntryRecord>): Boolean =
+        if (batch.first().changeType == CHANGE_INITIAL) {
+            batch.all {
+                it.changeType == CHANGE_INITIAL && (it.gapNote == null || it.gapNote == GAP_MISSING_LABEL)
+            } && validBatch(batch)
+        } else isCompleteSnapshot(batch)
+
+    private fun isDelta(batch: List<CatalogueEntryRecord>): Boolean =
+        batch.all {
+            (it.changeType == CHANGE_ADDED || it.changeType == CHANGE_UPDATED || it.changeType == CHANGE_REMOVED) &&
+                (it.gapNote == null || it.gapNote == GAP_MISSING_LABEL)
+        } && validBatch(batch)
+
+    private fun needsBaseline(history: List<CatalogueEntryRecord>, scan: CatalogueScanInput): Boolean {
+        for (batch in history.groupBy { it.catalogueSeq }.toSortedMap(reverseOrder()).values) {
+            val row = batch.first()
+            if (row.bootCount != scan.bootCount) return true
+            if (isBaseline(batch)) return row.effectiveWallMs > scan.effectiveWallMs
+            if (!isDelta(batch)) return true
+        }
+        return true
+    }
+
     /**
-     * Session linkage requires both clocks. Never compare elapsed times across boots,
-     * split a batch, or replay a delta on an incomparable baseline. A null result means
-     * there is no defensible catalogue link for this entry.
+     * Resolve a session from complete observations on its boot. Wall time may roll
+     * back, so a later boot cannot veto an older session via its wall timestamp.
+     * The elapsed clock must establish precedence: an equal millisecond cannot
+     * distinguish a later scan from an earlier one during reconciliation.
      */
     fun reconstructForEntry(
         history: List<CatalogueEntryRecord>,
@@ -432,23 +519,41 @@ internal object CatalogueLogic {
         entryElapsedRealtimeMs: Long,
         entryBootCount: Int?
     ): ReconstructionResult? {
-        if (entryBootCount == null || entryBootCount < 0 || entryElapsedRealtimeMs < 0) return null
+        if (entryBootCount == null || entryBootCount < 0 || entryElapsedRealtimeMs < 0 || entryWallMs < 0) return null
         val bounded = ArrayList<CatalogueEntryRecord>()
-        for (batch in history.groupBy { it.catalogueSeq }.values) {
-            if (batch.any { it.effectiveWallMs > entryWallMs }) continue
-            if (batch.any { it.bootCount != entryBootCount || it.effectiveElapsedRealtimeMs < 0 }) return null
-            if (batch.any { it.effectiveElapsedRealtimeMs > entryElapsedRealtimeMs }) continue
-            bounded.addAll(batch)
+        var omitted = false
+        var omittedBaseline = false
+        var outOfOrder = false
+        for (batch in history.groupBy { it.catalogueSeq }.toSortedMap().values) {
+            if (batch.all { it.bootCount != null && it.bootCount > entryBootCount }) continue
+            if (batch.any { it.effectiveWallMs > entryWallMs } ||
+                batch.all { it.bootCount == entryBootCount } &&
+                batch.any { it.effectiveElapsedRealtimeMs >= entryElapsedRealtimeMs }
+            ) {
+                omitted = true
+                if (isBaseline(batch)) omittedBaseline = true
+                continue
+            }
+            if (batch.all { it.bootCount == entryBootCount } && isBaseline(batch)) {
+                bounded.clear()
+                bounded.addAll(batch)
+                omitted = false
+                omittedBaseline = false
+                outOfOrder = false
+            } else if (bounded.isNotEmpty() && !omittedBaseline &&
+                batch.all { it.bootCount == entryBootCount } && isDelta(batch)
+            ) {
+                if (omitted) outOfOrder = true
+                bounded.addAll(batch)
+            } else {
+                // Unknown timing, unreadable membership or a delta without a baseline.
+                // A later, entry-eligible full observation can recover independently.
+                bounded.clear()
+            }
         }
-        // A delta alone cannot establish historical membership if INITIAL was excluded.
-        if (bounded.none { it.changeType == CHANGE_INITIAL }) return null
-        val target = bounded.maxOf { it.catalogueSeq }
-        val omittedEarlierBatch = history.any {
-            it.catalogueSeq < target &&
-                (it.effectiveWallMs > entryWallMs || it.effectiveElapsedRealtimeMs > entryElapsedRealtimeMs)
-        }
-        val notes = if (omittedEarlierBatch) listOf(GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED) else emptyList()
-        return reconstructFromEligible(bounded, notes)
+        if (bounded.isEmpty()) return null
+        val notes = if (outOfOrder) listOf(GAP_OUT_OF_ORDER_FUTURE_BATCH_EXCLUDED) else emptyList()
+        return reconstructFromEligible(bounded, notes).takeIf { it.candidates.isNotEmpty() }
     }
 
     fun reconstructAtWallMsWithStatus(
