@@ -575,6 +575,13 @@ Owner authorized the C12 exclusion correction and completion of the operational 
 | Failed row, notification launch, non-config destruction without stop, large display/font and three-button mode unconfirmed or unexecuted | Defer on the unchanged gesture setup. Only explicit linked requests can score. Count failures, review gaps and duplicate or orphan requests. Reassess if setup changes. |
 | Local-only exports retain personal histories, phone modes 770/660 and status outside the five streams | Require explicit owner acceptance of access and retention, private backups and daily notes. No sharing of raw files. A privacy or integrity failure stops use. |
 
+### Independent readiness review and responses
+
+- Read-only reviewer `/root/readiness` examined `3899783`, confirmed the pinned source, APK and list hashes, v2 signature with one signer, narrow manifest and permission scope, and independently ran the cached exclusion, usage and coordinator suites. No material APK defect. Technically suitable for monitored use subject to owner dispositions and approval. No access to private data or device. No separate trial recommended.
+- Medium replay issue — raw v1 compares unnormalized cross-batch classes and can return a package without a class. Added explicit offline normalization and UNKNOWN overrides, short/full tie and null/blank winner vectors and a pinned list digest. Require Lab conformance before scoring. Lead also piped locally tokenized set6 resumes and successful coverage into the compiled JVM collector resolver with v2 via a temporary Java harness. All 47 normalized prior identities and ages matched the independent Python reconstruction. This does not prove future Lab behavior.
+- Medium inventory issue — a change observed after re-entering Home can leave a plausible older set despite the target surviving. Spec §7.2 now quarantines uncertain visits across all models and forbids backdating. In set6 the three additions were observed during a zero-request visit. No affected request identified in that visit. Unseen changes remain possible.
+- Owner explicitly accepted the listed C12 limitations with monitoring and private storage/retention terms including Android modes, unsynced local handling, verified encrypted backups and owner-controlled deletion. This is approval of terms only, not verification of a backup or permission to start.
+
 **HOLD for final review.** No automatic gate change. No Build 005, trial or collection.
 
 ## Append future entries

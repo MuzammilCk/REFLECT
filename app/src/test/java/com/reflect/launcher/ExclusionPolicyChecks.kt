@@ -3,10 +3,15 @@ package com.reflect.launcher
 import com.reflect.launcher.UsageImportLogic.ExclusionPolicy
 import com.reflect.launcher.UsageImportLogic.UsageEventRecord
 import java.io.File
+import java.security.MessageDigest
 
 // Host-only conformance vectors for the Experiment 001 export contract. No device input.
 fun main() {
-    val entries = File("app/src/test/resources/experiment001-exclusions-v2.txt").readLines()
+    val file = File("app/src/test/resources/experiment001-exclusions-v2.txt")
+    val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+    check(digest.joinToString("") { "%02x".format(it) } ==
+        "df7b00c6850cdddb22fc54c0c1f9936ec3aa2b6b75349b1df6fa142684575ea5")
+    val entries = file.readLines()
     val (packages, components) = entries.partition { '/' !in it }
     check(packages == listOf("com.reflect.launcher"))
     check(components.size == 6 && components.toSet().size == 6)
@@ -31,6 +36,20 @@ fun main() {
             catalogueHistory = emptyList()
         ).context
 
+    // The v1 resolver compares raw ties and may return a package without an activity.
+    // Apply the offline contract before tie comparison and after winner selection.
+    fun feature(events: List<UsageEventRecord>): String? {
+        val normalized = events.map { row ->
+            require(row.packageName.isNotBlank())
+            val cls = row.className
+            if (cls != null && cls.startsWith(".")) row.copy(className = row.packageName + cls) else row
+        }
+        val winner = prior(normalized)
+        return winner.prevAppId.takeIf {
+            winner.contextStatus == "resolved" && !winner.prevAppClass.isNullOrBlank()
+        }
+    }
+
     val real = event(10, "example", "Main")
     val future = event(31, "later", "Future", 2)
     for (component in components) {
@@ -49,5 +68,11 @@ fun main() {
     val later = event(10, "second", "Main", 1)
     check(prior(listOf(later, real)).prevAppPackage == "second")
     check(prior(listOf(real, later.copy(importBatchId = "other"))).contextStatus == "ambiguousUsageOrder")
+    val short = event(20, "example", ".Main")
+    val full = event(20, "example", "example.Main", batch = "other")
+    check(feature(listOf(short, full)) == "example/example.Main")
+    check(feature(listOf(full, short)) == "example/example.Main")
+    check(feature(listOf(real, event(20, "example", null))) == null)
+    check(feature(listOf(real, event(20, "example", ""))) == null)
     println("Experiment 001 exclusion v2 conformance passed")
 }
