@@ -26,4 +26,4 @@ All other code and records are read-only. Use CollectorSchema, CsvExporter, Coll
 
 ## Progress
 
-Assigned for manual dispatch. No work or results reported yet.
+In progress on verified clean baseline de345f3751808ecef722e4f51061d45ccd27de7c. Using the existing synthetic SQLite host and standalone JVM checks.
