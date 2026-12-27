@@ -6,6 +6,22 @@
 
 **Scientific gate unchanged.** Experiment 001 NOT STARTED. No private data access, real scoring, phone work or trial in this workstream. Require explicit owner start approval and a future midnight under [spec §7](spec.md#7-experiment-001-data-contract). Preserve the validated collector, method, v2 list and recovery plan. Parallel development does not change the 14-day clock.
 
+| Track | Current evidence | Next action |
+|---|---|---|
+| Collector | Accepted 4/004, source `f006cd8`, stock Home restored, Usage access off. Read-only local APK archive under `~/.cache/reflect-build004/f006cd8501de07c425dc91b01dd56d0cb2a1f120/collector-004.apk` matches SHA-256 `0a81e5a010b7ac98bc42416ff987d236e303784290d78750ccca65974a6b4561`. | Keep pinned. Do not build a product APK over the collector. No collection without its own gate. |
+| REFLECT Lab | Generated five-stream replay, exact B0–B3/M1/M2 and 10,000 paired whole-day draws verified at `50f2ad9`. | Synthetic checks only. Real intake, daily evidence reconciliation, quality review, dataset freeze and real analysis remain separate. |
+| Build 005 | [Engineering brief and questions](context.md#build-005-engineering-brief-for-the-design-team) ready. No Android product code or UI choice yet. | Design team supplies launch and recovery flows. After owner interaction approval, implement the smallest separate product slice. Visual refinement can overlap. Experiment 002 is provisional. |
+
+### Synthetic Lab reproduction
+
+From the repository root using the cached environment, run `lab/.venv/bin/python -B -m unittest discover -s lab/tests` and `lab/.venv/bin/python -B -m lab`. Recreate locally with `uv venv --offline --python /usr/bin/python3 lab/.venv` then `uv pip install --offline --python lab/.venv/bin/python -r lab/requirements.txt` if needed. Tested Python 3.15.2, Unicode 17.0.0, NumPy 2.5.5. No network installation. Only generated inputs, no dataset argument. Ignored `lab/output/` holds synthetic-days.npy (indices archived before replay) and synthetic-report.json (counts, daily and overall metrics, exclusions and paired contrasts). Do not use these numbers as scientific results.
+
+Lead implemented `f61322c` on clean baseline `d0714fe`. Independent read-only reviewer `/root/lab_review` challenged chronology and historical membership. Fixed conflicting visit/confirmation order, skipped replacement snapshots, invalid evidence and missing zero counts in `642f0bf`, then non-adjacent inversions in `50f2ad9`. Both ran 25 passing tests. Independent comparison of all 24 four-visit permutations passed. The demonstration has 33 in-window visits, 29 eligible targets, one failed request and three zero-selection visits. Repeated runs produced byte-identical JSON and draw files. Collector, Android build, spec and policy are unchanged. This verifies synthetic use only.
+
+---
+
+The following dated history preserves earlier evidence and decisions. Use the active block above for current authorization.
+
 ## Build 004 — accepted baseline and historical evidence
 
 - **Build 004 — System Validation** authorized on 2026-12-26. **READY for Experiment 001 on the validated C12. AWAITING EXPLICIT START APPROVAL.** Owner accepted [physical evidence](#2026-12-27--build-004-supervised-physical-validation-completed-continuation), monitored limitations, local storage, artifact, protocol and supervision on 2026-12-27. See [final review](#independent-readiness-review-and-responses).

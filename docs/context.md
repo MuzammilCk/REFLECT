@@ -13,19 +13,41 @@ Design first for Muzammil and the 3 GB Realme C12. The launcher is the interface
 
 **Prediction and intention are distinct.** A behavioural model estimates likely actions. Explicit preferences and goals express what the owner wants. A decision policy reconciles those inputs when deciding what to surface. A frequent distraction may be easy to predict and unwelcome. An infrequent action may be important. Never infer values or goals from frequency alone. Preserve control, reversibility and trust. Start with a simple explicit override when building the personal launcher. These responsibilities need no separate engines today.
 
-### Provisional sequence
+### Parallel development after Build 004
+
+The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. Engineering can start a slice when the owner approves its interaction requirements, even while typography, colors and motion are being refined. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
+
+Build 004 remains the observational instrument. Lab can exercise the six frozen models and paired comparisons on generated histories before collection. The scientific verdict informs whether and where to try behavioural adaptation. Neither a contextual win nor completion of collection is a prerequisite for designing a fast, dependable launcher.
+
+### Milestones and exploratory horizons
 
 1. **Instrumentation, Builds 001–004.** A neutral fixed alphabetical Home measures explicit choices. Prioritize trustworthy historical reconstruction, observable gaps, safe recovery and measured cost on this phone.
 2. **Behavioural discovery.** After acceptance, Experiment 001 and offline Lab evaluate the frozen alternatives on 14 days. A simple baseline winning is useful evidence. Investigate inconclusive results before adding signals.
-3. **Personal daily driver, tentatively 005.** Aim for a launcher the owner would prefer even if development stopped here. Explore stable anchors, fast search and alphabetical fallback, personal aesthetics, software lock and explicit preference overrides. Consider a bounded suggestion area stable across a visit only if justified. A contextual win is unnecessary.
+3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even with prediction unavailable. An explicit owner preference takes priority over a prediction. Explore stable anchors, a bounded Now area, search, alphabetical fallback and software lock. Neither these examples nor illustrative mockups define the UI.
 4. **Contextual understanding, tentatively 006 onward.** Explore routines and related transitions only when benefit and privacy costs are understood.
 5. **Personal memory.** Retain meaningful experiences with owner direction. A graph is optional.
 6. **Deeper intentional intelligence.** Extend early explicit controls to evolving goals only where evidence warrants continual learning or more complex models.
 7. **Personal expression.** Express understanding through interactions the owner finds meaningful.
 
-Offline HR@3 and MRR measure prediction under the alphabetical interface. Showing suggestions can itself change behaviour. Separately evaluate live benefit through time and interactions to intended launch, mistakes, stability, usefulness, perceived speed, effort, annoyance, trust, respect for preferences and resource cost. Avoid engagement optimization.
+**Provisional Experiment 002 · live interaction.** Offline HR@3 and MRR measure prediction under the alphabetical interface. Showing suggestions can itself change behaviour. Once the product works, consider comparing stable manual access with the same launcher plus a bounded intervention. Decide comparators, exposure, carryover and consent before use. Measure intended-launch time, actions, wrong launches, stability, effort, annoyance, trust, respect for preferences and resource cost. Separately approve the protocol and data handling. Never mix intervention observations into Experiment 001. The later horizons above carry no scheduled build or technical commitments.
 
 Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
+
+### Build 005 engineering brief for the design team
+
+Design for the C12 first. Its 720 × 1600 screen at density 320 gives roughly 360 × 800 dp **before** system insets. Keep system edge gestures clear. At 60 Hz a frame is about 16.7 ms. App lookup, storage, icon decoding and any model work belong off the UI thread. The physical power button is broken. Keep a reachable recovery route, support the proven wake path and never depend on a new locking permission for basic access.
+
+| Existing Android evidence | Independent engineering work | Decision needed before interaction implementation |
+|---|---|---|
+| HomeActivity wires ProbeLog, CollectorCoordinator and LauncherScreen. Home callbacks can repeat within one visit. | Retain one Home activity and a simple state holder in the future product. Keep entry, focus, pause, lock and recreation distinct. | What survives Home again, Back, unlock, rotation, Recents, keyboard dismissal and a failed launch? |
+| LauncherScreen loads LauncherApps asynchronously and rejects stale callbacks. CatalogueTracker separately records research history. | Derive one current snapshot from LauncherApps with package, component and profile serial. Preserve duplicate labels and unavailable profiles. Keep collection and historical storage out of product runtime. | Which path always reaches every launchable app? How should duplicates, profile loss and empty/loading states behave? |
+| AppLaunch calls startMainActivity with component and current user, then records a request outcome. | Reuse launch handling and failure classification without the research writer. Resolve a current user from stable identity and invalidate obsolete targets. Never claim rendering from a successful request. | Specify rapid taps, retry, feedback, and how removal or replacement affects an active interaction. |
+| Current list eagerly binds text buttons. The device has 3 GB RAM and showed cold-start costs. | Benchmark only the approved product surface. If icons are required, load visible items with bounded caching and invalidate changed entries. | What must be usable first? Provide the smallest and largest layouts, text scaling, motion limits and one-handed reach expectations. |
+| The collector has no adaptive UI or goal representation. | Keep explicit preferences separate from prediction. Start with a deterministic local override rule and a working manual path. No online training or shared behavioural store. | What can be fixed, suppressed, restored or overridden? When may suggestions change? What happens without evidence or after a conflict? |
+
+**First handoff requested.** For one common journey and one recovery journey, provide starting state, intended outcome, gesture or action, state transitions, cancellation and fallback, what stays stable, accessibility needs and observable acceptance checks. Indicate what the owner has approved and which parts are still options. Use invented apps and histories. A low-fidelity interaction flow is enough to unblock engineering.
+
+**Smallest implementation path.** Keep the present native Kotlin approach until an approved interaction demonstrates a reason to change it. Build the first end-to-end manual launch and recovery slice in a separate product target with a distinct application ID and storage. No product dependency on the collector, Lab, private exports or Usage access. Add preference persistence when the owner defines its meaning. Share only logic that both targets demonstrably need. No new Android module or product installation is needed for planning.
 
 ## Components
 

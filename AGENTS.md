@@ -15,6 +15,15 @@ Read `STATE.md` first, then the relevant sections of `spec.md` and `context.md`.
 
 The owner controls build transitions, scientific amendments, supervised device work and the separate start of collection. Codex may plan, implement, test and integrate directly within the authorized build. Record who authored changes and what was actually tested. Only the lead updates shared state. Keep useful existing worktrees, handoffs, history and reviewed artifacts. Do not push, discard changes, clean up worktrees or commit unrelated work without approval.
 
+### Parallel work
+
+- Use the active block at the top of STATE. Scientific tooling, product engineering and design can progress independently. Approval of one track never starts observation, unlocks real-data analysis or approves another track's interface.
+- Preserve the reviewed Build 004 Android tree, APK digest, export contract and v2 list. Run Lab in its own Python environment with generated data. Never place a real export in a checkout, test, report, design brief or external agent session. Keep scientific outcomes hidden until the authorized quality and analysis gates.
+- Develop approved product slices separately from the collector with a distinct application ID, storage and build outputs. Never update the collector with a product APK, add a product Home to the study device during observation, or share its database. No permanent product scaffolding before the first approved interaction slice.
+- The design team defines interactions and visual direction. The lead assesses feasibility and implements approved interactions while visual refinement continues. Treat illustrative screens as proposals. Share non-sensitive constraints, decisions and synthetic scenarios only. Keep the brief in context and the current handoff in STATE.
+
+### Review and release
+
 - Inspect Git, the current build record, active assignments and prior evidence first. Prefer the smallest change that addresses demonstrated risk. Reuse unchanged evidence and run targeted regression checks plus the relevant integrated checks. Keep production paths covered. Never claim a fixture proves OEM behavior.
 - Delegate when independent work materially helps. Use separate branches or worktrees for concurrent writers where useful, agree nonoverlapping paths and interfaces, and review actual diffs. Reuse existing task records for significant handoffs. No fixed worker count, blanket handoff stop or mandatory new coordination cycle. Preserve partial work, record provenance and take over explicitly when necessary. Do not claim an absent worker report.
 - Before local commits inspect staged paths and contents, including notes, check whitespace and privacy. Record candidate commit, artifact digest when available, relevant commands, results, exceptions, remaining risks and next gate concisely in docs/STATE.md. Keep raw evidence outside Git.
