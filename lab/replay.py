@@ -78,6 +78,23 @@ def entry_key(h):
 def ambiguous_visits(selected, taps):
     """Quarantine competing observations before either can teach a model."""
     bad = set()
+
+    def mark_inversions(ordered):
+        # A row can contradict a non-neighbour. Check every preceding maximum
+        # and following minimum without comparing every pair of rows.
+        latest = None
+        for value, sid in ordered:
+            if latest is not None and value < latest:
+                bad.add(sid)
+            else:
+                latest = value
+        earliest = None
+        for value, sid in reversed(ordered):
+            if earliest is not None and value > earliest:
+                bad.add(sid)
+            else:
+                earliest = value
+
     timeline = defaultdict(list)
     sequences = defaultdict(list)
     for h in selected:
@@ -85,7 +102,7 @@ def ambiguous_visits(selected, taps):
         if boot < 0:
             continue
         sid, run = h["session_id"], h["process_run_id"]
-        timeline[boot, elapsed].append((int(h["entry_wall_ms"]), sid, "entry"))
+        timeline[boot, elapsed].append((int(h["entry_wall_ms"]), sid))
         sequences[run, "entry"].append((int(h["session_seq"]), elapsed, sid))
         for q in taps[sid]:
             if q["process_run_id"] != run or q["boot_count"] != h["boot_count"]:
@@ -93,22 +110,17 @@ def ambiguous_visits(selected, taps):
                 continue
             sequences[run, "tap"].append((int(q["selection_seq"]), number(q, "tap"), sid))
             if q["launch_result"] == "requested":
-                timeline[boot, number(q, "result")].append((int(q["result_wall_ms"]), sid, "result"))
+                timeline[boot, number(q, "result")].append((int(q["result_wall_ms"]), sid))
 
     for group in sequences.values():
-        group.sort()
-        for (_, t1, a), (_, t2, b) in zip(group, group[1:]):
-            if t2 < t1:
-                bad.update((a, b))
-    last = None
+        mark_inversions([(time, sid) for _, time, sid in sorted(group)])
+    walls = []
     for key in sorted(timeline):
         events = timeline[key]
-        if len({sid for _, sid, _ in events}) > 1:
-            bad.update(sid for _, sid, _ in events)
-        if last and min(events)[0] < last[0]:
-            bad.add(last[1])
-            bad.update(sid for _, sid, _ in events)
-        last = max(events) if last is None else max(last, max(events))
+        if len({sid for _, sid in events}) > 1:
+            bad.update(sid for _, sid in events)
+        walls.extend(sorted(events))
+    mark_inversions(walls)
     return bad
 
 

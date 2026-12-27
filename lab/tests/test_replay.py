@@ -191,6 +191,16 @@ class ReplayTests(unittest.TestCase):
 
 
 class Adversarial(unittest.TestCase):
+    def test_nonadjacent_inversions_quarantine_every_participant(self):
+        data = tables()
+        for index, seq in enumerate((4, 2, 3), 1):
+            sid = f"fixture:{seq}"
+            data["home_sessions"][index].update(session_id=sid, session_seq=seq)
+            data["launch_events"][index].update(session_id=sid, selection_id=sid, selection_seq=seq)
+        visits = run(data).visits
+        self.assertTrue(all(v.reason == "entry_order" and not v.ranks for v in visits[:3]))
+        self.assertEqual(visits[3].predictions["B1"][0][0], "synthetic.app0")
+
     def test_contradictory_elapsed_and_sequence(self):
         data = tables()
         for table, fields in (("home_sessions", ("entry", "exit")), ("launch_events", ("tap", "result"))):
