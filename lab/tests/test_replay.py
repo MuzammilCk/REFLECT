@@ -5,7 +5,7 @@ from unittest.mock import patch
 from lab.contract import COLUMNS, ROOT, Catalogue, Usage, coverage, exclusions, read_streams, verify_snapshot
 from lab.models import LEVEL
 from lab.replay import DAY, Plan, replay
-from lab.synthetic import FIXTURE_DIGESTS, PLAN, S, identity, streams, tables
+from lab.synthetic import FIXTURE_DIGESTS, PLAN, S, _field, identity, streams, tables
 
 
 def fixture():
@@ -31,6 +31,12 @@ def usage(events, end=100):
 
 
 class Contract(unittest.TestCase):
+    def test_kotlin_csv_whitespace(self):
+        self.assertEqual(_field("\u0085A"), "\u0085A")
+        self.assertEqual(_field("A\u00a0"), '"A\u00a0"')
+        self.assertEqual(_field(""), '""')
+        self.assertEqual(_field(None), "")
+
     def test_fixture_manifest_catches_valid_csv_mutation(self):
         data = streams(tables())
         verify_snapshot(data, FIXTURE_DIGESTS)

@@ -24,7 +24,9 @@ def _field(value):
     if value is None:
         return ""
     text = str(value)
-    if not text or text.strip() != text or any(ch in text for ch in ',"\r\n'):
+    # Python also counts NEXT LINE (U+0085) as whitespace. Kotlin/JVM does not.
+    if (not text or any(ch.isspace() and ch != "\u0085" for ch in (text[0], text[-1]))
+            or any(ch in text for ch in ',"\r\n')):
         return '"' + text.replace('"', '""') + '"'
     return text
 
