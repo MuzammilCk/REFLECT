@@ -94,3 +94,14 @@ class Comparison(unittest.TestCase):
         self.assertGreater(result["undefined_draws"], 0)
         self.assertEqual(result["comparisons"]["B2"]["interval"], [1, 1])
         self.assertFalse(result["comparisons"]["B2"]["superior"])
+
+    def test_zero_denominators_and_invalid_draws(self):
+        data = tables()
+        data["launch_events"].clear()
+        result = replay(streams(data), PLAN)
+        metrics = report(result, draws())
+        self.assertEqual(metrics["overall"]["counts"]["scored"], 0)
+        self.assertEqual(metrics["overall"]["counts"]["successful_visits"], 0)
+        self.assertIsNone(metrics["overall"]["coverage"])
+        with self.assertRaises(ValueError):
+            report(result, np.zeros((10000, 14), dtype=np.int64))

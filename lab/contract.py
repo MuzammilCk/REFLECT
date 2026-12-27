@@ -4,7 +4,7 @@ import csv
 import io
 import re
 from bisect import bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from hashlib import sha256
 
@@ -44,6 +44,17 @@ COLUMNS = {
 }
 
 
+NULLABLE = {
+    "usage_events": {"class_name", "event_elapsed_realtime_ms"},
+    "home_sessions": set(("exit_wall_ms exit_elapsed_realtime_ms termination_reason gap_flag boot_count "
+                          "prev_app_id prev_app_package prev_app_class prev_app_event_wall_ms prev_app_age_ms "
+                          "context_status catalogue_seq exit_instance_id").split()),
+    "launch_events": {"session_id", "class_name", "user_serial", "failure_category", "boot_count"},
+    "catalogue_history": {"user_serial", "is_launchable", "boot_count", "gap_note"},
+    "import_log": {"boot_count", "failure_category", "gap_notes"},
+}
+
+
 def read_streams(streams: dict[str, bytes]):
     if streams.keys() != COLUMNS.keys():
         raise ValueError("expected the five v1 exports")
@@ -56,14 +67,23 @@ def read_streams(streams: dict[str, bytes]):
         reader = csv.reader(io.StringIO(text, newline=""), strict=True, quoting=csv.QUOTE_NOTNULL)
         if next(reader, None) != header:
             raise ValueError("unexpected v1 header")
+        table = name.removesuffix(".csv")
         rows = []
         seen = set()
         for fields in reader:
             if len(fields) != len(header) or not fields[0] or fields[0] in seen:
                 raise ValueError("bad width, missing or duplicate primary key")
             seen.add(fields[0])
-            rows.append(dict(zip(header, fields)))
-        result[name.removesuffix(".csv")] = rows
+            row = dict(zip(header, fields))
+            if any(row[k] is None for k in row.keys() - NULLABLE[table]):
+                raise ValueError("null in required column")
+            rows.append(row)
+        result[table] = rows
+    failures = {"targetNotFound", "accessDenied", "invalidTarget", "serviceUnavailable", "requestFailed"}
+    for r in result["launch_events"]:
+        if not ((r["launch_result"] == "requested" and r["failure_category"] is None) or
+                (r["launch_result"] == "failed" and r["failure_category"] in failures)):
+            raise ValueError("inconsistent launch result")
     if any(h["exclusion_policy_version"] != "1" for h in result["home_sessions"]):
         raise ValueError("unexpected source policy")
     for table, stem in (("home_sessions", "session"), ("launch_events", "selection")):
@@ -132,6 +152,7 @@ class Usage:
         batches = {r["import_batch_id"]: r for r in logs}
         counts = Counter()
         keys, positions = set(), set()
+        ordered, ordinals = defaultdict(list), defaultdict(set)
         self.resumes = {}
         for r in events:
             batch, index = r["import_batch_id"], int(r["original_order_index"])
@@ -140,22 +161,31 @@ class Usage:
             key = r["dedup_key"] or ""
             prefix, _, ordinal = key.rpartition("|")
             if (prefix != f"{at}|{kind}|{pkg}|{r['class_name'] or ''}" or not ordinal.isdecimal()
-                    or key in keys or (batch, index) in positions or batch not in batches
+                    or int(ordinal) > index or key in keys or (batch, index) in positions or batch not in batches
                     or not 0 <= index < int(batches[batch]["raw_count"])
                     or r["event_elapsed_realtime_ms"] is not None):
                 raise ValueError("invalid usage evidence")
             positions.add((batch, index))
             keys.add(key)
             counts[batch] += 1
+            ordered[batch].append((index, at))
+            ordinals[prefix].add(int(ordinal))
             if kind == 1 and pkg not in rules and f"{pkg}/{cls}" not in rules:
                 winners = self.resumes.setdefault(at, {})
                 if batch not in winners or index > winners[batch][0]:
                     winners[batch] = (index, (pkg, cls))
+        if any(max(group) + 1 != len(group) for group in ordinals.values()):
+            raise ValueError("missing usage multiplicity")
         for batch, row in batches.items():
             raw, inserted, duplicates = (int(row[k + "_count"]) for k in ("raw", "inserted", "deduplicated"))
             if (raw != inserted + duplicates or duplicates < 0 or counts[batch] != inserted
-                    or row["status"] not in {"success", "partial", "failed", "permissionDenied"}):
+                    or row["status"] not in {"success", "partial", "failed", "permissionDenied"}
+                    or (row["status"] in {"failed", "permissionDenied"} and raw)):
                 raise ValueError("invalid import accounting")
+            times = [t for _, t in sorted(ordered[batch])]
+            for high, low in zip(times, times[1:]):
+                if low < high and any(a < high and b > low for a, b in self.ranges):
+                    raise ValueError("unaccounted usage clock reversal")
         self.times = sorted(self.resumes)
 
     def previous(self, entry, start):
@@ -205,7 +235,7 @@ class Catalogue:
                 labels[key] = r["historical_label"]
         return labels
 
-    def at_entry(self, home):
+    def at_entry(self, home, diagnostics=None):
         # Separate entry evidence from retrospective quality flags. Never use
         # the later scan to replace the candidates for an earlier entry.
         if not home["boot_count"] or int(home["boot_count"]) < 0:
@@ -216,6 +246,7 @@ class Catalogue:
         end = int(home["exit_elapsed_realtime_ms"] or elapsed)
         labels, link = None, None
         spans_change = False
+        omitted_baseline = False
         for seq, batch in self.batches:
             stamps = {(int(r["boot_count"] or -1), int(r["effective_wall_ms"]),
                        int(r["effective_elapsed_realtime_ms"])) for r in batch}
@@ -223,7 +254,13 @@ class Catalogue:
                 continue
             if any(b == boot and elapsed <= t <= end for b, _, t in stamps):
                 spans_change = True
-            if any(w > wall for _, w, _ in stamps) or all(b == boot and t >= elapsed for b, _, t in stamps):
+            if (any(w > wall for _, w, _ in stamps) or
+                    (all(b == boot for b, _, _ in stamps) and any(t >= elapsed for _, _, t in stamps))):
+                if diagnostics is not None:
+                    diagnostics["omitted_future_batches"] += 1
+                    diagnostics["elapsed_ties"] += int(any(b == boot and t == elapsed for b, _, t in stamps))
+                if self.apply(None, batch):
+                    omitted_baseline = True
                 if any(b == boot and t < elapsed and w > wall for b, w, t in stamps):
                     labels = None
                 continue
@@ -231,7 +268,11 @@ class Catalogue:
                     any(b != boot or t < 0 or w < 0 for b, w, t in stamps)):
                 labels = None
                 continue
-            labels = self.apply(labels, batch)
+            # A delta following a skipped replacement is relative to the
+            # replacement. It cannot safely extend the older visible baseline.
+            labels = self.apply(None if omitted_baseline else labels, batch)
+            if labels is not None:
+                omitted_baseline = False
             link = str(seq)
         if not labels or link != home["catalogue_seq"]:
             return {}, "catalogue_gap"

@@ -71,6 +71,47 @@ def trusted_time(row):
     return row["timezone_id"] == "Asia/Kolkata" and int(row["utc_offset_ms"]) == OFFSET
 
 
+def entry_key(h):
+    return int(h["boot_count"] or -1), number(h, "entry")
+
+
+def ambiguous_visits(selected, taps):
+    """Quarantine competing observations before either can teach a model."""
+    bad = set()
+    timeline = defaultdict(list)
+    sequences = defaultdict(list)
+    for h in selected:
+        boot, elapsed = entry_key(h)
+        if boot < 0:
+            continue
+        sid, run = h["session_id"], h["process_run_id"]
+        timeline[boot, elapsed].append((int(h["entry_wall_ms"]), sid, "entry"))
+        sequences[run, "entry"].append((int(h["session_seq"]), elapsed, sid))
+        for q in taps[sid]:
+            if q["process_run_id"] != run or q["boot_count"] != h["boot_count"]:
+                bad.add(sid)
+                continue
+            sequences[run, "tap"].append((int(q["selection_seq"]), number(q, "tap"), sid))
+            if q["launch_result"] == "requested":
+                timeline[boot, number(q, "result")].append((int(q["result_wall_ms"]), sid, "result"))
+
+    for group in sequences.values():
+        group.sort()
+        for (_, t1, a), (_, t2, b) in zip(group, group[1:]):
+            if t2 < t1:
+                bad.update((a, b))
+    last = None
+    for key in sorted(timeline):
+        events = timeline[key]
+        if len({sid for _, sid, _ in events}) > 1:
+            bad.update(sid for _, sid, _ in events)
+        if last and min(events)[0] < last[0]:
+            bad.add(last[1])
+            bad.update(sid for _, sid, _ in events)
+        last = max(events) if last is None else max(last, max(events))
+    return bad
+
+
 def replay(streams, plan: Plan):
     tables = read_streams(streams)
     usage = Usage(tables["usage_events"], tables["import_log"])
@@ -88,8 +129,6 @@ def replay(streams, plan: Plan):
     homes = {r["session_id"]: r for r in tables["home_sessions"]}
     taps = defaultdict(list)
     for tap in tables["launch_events"]:
-        if tap["launch_result"] not in {"requested", "failed"}:
-            raise ValueError("invalid launch result")
         sid = tap["session_id"]
         if sid in homes:
             taps[sid].append(tap)
@@ -100,20 +139,11 @@ def replay(streams, plan: Plan):
                 result.counts[day]["attempts"] += 1
                 result.counts[day]["failures"] += int(tap["launch_result"] == "failed")
 
-    def entry_key(h):
-        return (int(h["boot_count"] or -1), number(h, "entry"))
-
     def day_start(h):
         return (int(h["entry_wall_ms"]) + OFFSET) // DAY * DAY - OFFSET
 
     selected = [h for h in homes.values() if day_start(h) in days]
-    entries = Counter(entry_key(h) for h in selected)
-    # Never break an otherwise ambiguous confirmation tie by a string ID.
-    confirmations = defaultdict(set)
-    for h in selected:
-        for q in taps[h["session_id"]]:
-            if q["launch_result"] == "requested":
-                confirmations[entry_key(h)[0], number(q, "result")].add(q["process_run_id"])
+    ambiguous = ambiguous_visits(selected, taps)
     history = History()
     pending = []
 
@@ -139,7 +169,7 @@ def replay(streams, plan: Plan):
         daily = result.counts[day]
         block = (t - start) // (DAY // 4)
         prior, age, status = usage.previous(t, lo)
-        labels, problem = catalogue.at_entry(h)
+        labels, problem = catalogue.at_entry(h, daily)
         predictions = history.predict(labels, block, prior) if labels else {}
         visit = Visit(sid, day, block, prior, age, status, predictions, problem)
         result.visits.append(visit)
@@ -158,7 +188,7 @@ def replay(streams, plan: Plan):
                 or h["termination_reason"] not in {"lock", "stopped", "destroyedWithoutStop"}
                 or "openAcrossProcessStart" in (h["gap_flag"] or "")):
             problem = "interrupted"
-        elif (entries[key] > 1 or not trusted_time(h) or key[1] < 0
+        elif (sid in ambiguous or not trusted_time(h) or key[1] < 0
               or int(h["exit_wall_ms"]) < t or number(h, "exit") < key[1]):
             problem = "entry_order"
         elif not successes:
@@ -168,11 +198,7 @@ def replay(streams, plan: Plan):
             target = app(q)
             tap, confirmed = number(q, "tap"), number(q, "result")
             tw, rw = int(q["tap_wall_ms"]), int(q["result_wall_ms"])
-            order = [int(x["selection_seq"]) for x in successes]
-            if any(x["process_run_id"] != h["process_run_id"] or x["boot_count"] != h["boot_count"]
-                   for x in taps[sid]) or order != sorted(order) or len(confirmations[key[0], confirmed]) > 1:
-                problem = "ambiguous_request"
-            elif not trusted_time(q) or not (t <= tw <= rw < hi and rw <= int(h["exit_wall_ms"]) and
+            if not trusted_time(q) or not (t <= tw <= rw < hi and rw <= int(h["exit_wall_ms"]) and
                     key[1] <= tap <= confirmed <= number(h, "exit")):
                 problem = "clock_or_boundary"
             elif not problem and target not in labels:

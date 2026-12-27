@@ -144,7 +144,10 @@ class ReplayTests(unittest.TestCase):
         data = tables()
         first = data["launch_events"][1]
         first.update(identity(5))
-        other = dict(first, selection_id="fixture:80", selection_seq=80)
+        for launch in data["launch_events"][2:]:
+            launch["selection_seq"] += 1
+            launch["selection_id"] = "fixture:" + str(launch["selection_seq"])
+        other = dict(first, selection_id="fixture:3", selection_seq=3)
         other.update(identity(3))
         data["launch_events"].insert(0, other)
         observed = run(data)
@@ -185,3 +188,60 @@ class ReplayTests(unittest.TestCase):
         r = run(data)
         self.assertEqual(r.counts[PLAN.days[0]]["orphans"], 1)
         self.assertEqual(r.visits[-1].reason, "clock_or_boundary")
+
+
+class Adversarial(unittest.TestCase):
+    def test_contradictory_elapsed_and_sequence(self):
+        data = tables()
+        for table, fields in (("home_sessions", ("entry", "exit")), ("launch_events", ("tap", "result"))):
+            a, b = data[table][1:3]
+            for name in fields:
+                key = name + "_elapsed_realtime_ms"
+                a[key], b[key] = b[key], a[key]
+        visits = run(data).visits
+        self.assertTrue(all(v.reason == "entry_order" for v in visits[:2]))
+        self.assertTrue(all(not v.ranks for v in visits[:2]))
+        self.assertEqual(visits[2].predictions["B1"][0][0], "synthetic.app0")
+
+    def test_cross_run_confirmation_tie(self):
+        data = tables()
+        h, other = data["home_sessions"][1:3]
+        q = data["launch_events"][1]
+        h.update(process_run_id="other", session_id="other:2")
+        q.update(process_run_id="other", session_id="other:2", selection_id="other:2")
+        for suffix in ("_wall_ms", "_elapsed_realtime_ms"):
+            h["exit" + suffix] = q["result" + suffix] = other["entry" + suffix]
+        self.assertTrue(all(v.reason == "entry_order" for v in run(data).visits[:2]))
+
+    def test_omitted_replacement_then_earlier_delta(self):
+        data = tables()
+        rows = data["catalogue_history"]
+        rows.append(dict(rows[0], history_id=7, catalogue_seq=2, change_type="SNAPSHOT",
+                         effective_wall_ms=S+2000, effective_elapsed_realtime_ms=12000,
+                         gap_note="completeSnapshot:1"))
+        rows.append(dict(rows[0], history_id=8, catalogue_seq=3, change_type="UPDATED",
+                         effective_wall_ms=S+500, effective_elapsed_realtime_ms=10500))
+        data["home_sessions"][1]["catalogue_seq"] = 3
+        observed = run(data)
+        self.assertEqual(observed.visits[0].reason, "catalogue_gap")
+        self.assertEqual(observed.counts[PLAN.days[0]]["omitted_future_batches"], 1)
+
+    def test_invalid_evidence_is_rejected(self):
+        for key, index, field, value in [
+            ("home_sessions", 1, "entry_instance_id", None),
+            ("launch_events", 1, "failure_category", "accessDenied"),
+            ("import_log", 0, "status", "permissionDenied"),
+        ]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                data = tables()
+                data[key][index][field] = value
+                run(data)
+        data = tables()
+        a, b = data["usage_events"][2:5:2]
+        a["dedup_key"] += "999999"
+        with self.assertRaises(ValueError):
+            run(data)
+        a["dedup_key"] = a["dedup_key"][:-6]
+        a["original_order_index"], b["original_order_index"] = b["original_order_index"], a["original_order_index"]
+        with self.assertRaises(ValueError):
+            run(data)
