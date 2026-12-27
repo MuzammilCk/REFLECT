@@ -114,6 +114,16 @@ A more complex model wins only when the **lower bound of the paired 95% confiden
 
 Initial duration is 14 days; any collection interruption/extension or protocol change must be recorded and approved before using results. Report limitations of small single-user correlated samples and model selection. The published STAP study is motivation for strong baselines, not a Home-only benchmark: https://www.sciencedirect.com/science/article/pii/S095741742603174X
 
+### Owner decisions on open analysis points · 2026-12-26
+
+The owner approved the following clarifications to §§4–6 during supervised Build 004 validation, before experimental collection or scoring. They supersede the corresponding OPEN questions only.
+
+- Use the first unambiguously ordered successful request per visit. Use the exact historical package, activity and profile for target identity. Apply the same exclusions for ambiguous targets or catalogues to all models. Treat unknown previous context as a single category.
+- Use 14 full Asia/Kolkata calendar days. Include fully observed zero-launch days. Interruptions require owner review. Use 10,000 paired bootstrap draws of 14 whole days with replacement, PCG64 seed 1. Compute launch-weighted HR@3 and reselect the highest HR@3 among strictly simpler models in each draw. Take the paired difference and use linear 2.5th and 97.5th percentiles. Empty draws or fewer than two informative days make superiority inconclusive. Retain the strictly positive lower-bound rule.
+- For equal complexity and equal HR@3 prefer lower computational cost (MFU first), then higher MRR, HR@1, HR@5 and finally ascending model ID.
+
+This approval covers analysis decisions only. Implementation, dataset and collection protocol review and separate explicit start approval remain required.
+
 ## 7. Data contract — logical schema, NOT finalized physical schema
 
 Build 001 requires only the probe log fields in section 2. The following is the agreed logical information for the collector build, not a migration or authorization to implement tables outside its gate. Final column names/types, nullability, app identity/profile representation, event ordering/deduplication keys, catalogue delta/snapshot format, export version and recovery semantics must be approved before collection. Preserve original event semantics and enough history to replay without future leakage.
