@@ -19,17 +19,26 @@ The roadmap shows which decisions depend on evidence. Synthetic Lab work, Androi
 
 Build 004 remains the observational instrument. Lab can exercise the six frozen models and paired comparisons on generated histories before collection. The scientific verdict informs whether and where to try behavioural adaptation. Neither a contextual win nor completion of collection is a prerequisite for designing a fast, dependable launcher.
 
-### Milestones and exploratory horizons
+### Committed near-term path
 
-1. **Instrumentation, Builds 001–004.** A neutral fixed alphabetical Home measures explicit choices. Prioritize trustworthy historical reconstruction, observable gaps, safe recovery and measured cost on this phone.
-2. **Behavioural discovery.** After acceptance, Experiment 001 and offline Lab evaluate the frozen alternatives on 14 days. A simple baseline winning is useful evidence. Investigate inconclusive results before adding signals.
-3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even with prediction unavailable. An explicit owner preference takes priority over a prediction. Explore stable anchors, a bounded Now area, search, alphabetical fallback and software lock. Neither these examples nor illustrative mockups define the UI.
-4. **Contextual understanding, tentatively 006 onward.** Explore routines and related transitions only when benefit and privacy costs are understood.
+1. **Scientific instrumentation, Builds 001–004 · complete.** The accepted neutral alphabetical Home is frozen for observation.
+2. **Behavioural discovery.** Experiment 001 and REFLECT Lab evaluate the frozen alternatives on 14 valid days after separate start approval. Synthetic engineering proceeds now.
+3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. Stable anchors, a bounded Now area, search, alphabetical fallback and software lock are options. No layout or adaptive slot count has been approved.
+
+**After Experiment 001**, use the simplest supported winner if an approved interaction benefits from prediction. A simple baseline winning is a useful result. If context adds little, investigate why before seeking more signals. If the comparison is inconclusive, prioritize deterministic access and control and examine sparsity and variance. None of these outcomes prevents a complete daily driver.
+
+### After Build 005 · provisional Experiment 002
+
+Evaluate live benefit before expanding the scope of intelligence. Showing suggestions can change behaviour, so offline HR@3 and MRR cannot establish product value. Consider intended-launch time, actions, errors, stability, effort, annoyance, trust, preference adherence and resource cost. Decide duration, comparators, exposure, carryover, metrics and privacy separately after Experiment 001. Require owner approval before a live study. Keep intervention observations separate from Experiment 001.
+
+### Exploratory research horizons · stages 4–7
+
+These depend on lived needs and evidence after the daily-driver evaluation. No build numbers, sensors or technologies are committed.
+
+4. **Contextual understanding.** Explore routines and transitions only when their expected benefits and privacy costs are understood.
 5. **Personal memory.** Retain meaningful experiences with owner direction. A graph is optional.
-6. **Deeper intentional intelligence.** Extend early explicit controls to evolving goals only where evidence warrants continual learning or more complex models.
+6. **Deeper intentional intelligence.** Extend explicit controls only where evidence warrants more complex learning.
 7. **Personal expression.** Express understanding through interactions the owner finds meaningful.
-
-**Provisional Experiment 002 · live interaction.** Offline HR@3 and MRR measure prediction under the alphabetical interface. Showing suggestions can itself change behaviour. Once the product works, consider comparing stable manual access with the same launcher plus a bounded intervention. Decide comparators, exposure, carryover and consent before use. Measure intended-launch time, actions, wrong launches, stability, effort, annoyance, trust, respect for preferences and resource cost. Separately approve the protocol and data handling. Never mix intervention observations into Experiment 001. The later horizons above carry no scheduled build or technical commitments.
 
 Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
 
