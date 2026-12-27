@@ -1,6 +1,12 @@
 # REFLECT — state log
 
-## Active build — sole authorization record
+## Active work — sole authorization record
+
+**2026-12-27 · Parallel development authorized by owner.** Lead may implement REFLECT Lab with synthetic fixtures, six frozen models, chronological replay, statistics and regression checks, isolate artifacts, and assess Android foundations for Build 005. Design team (ChatGPT, Gemini, Claude) owns interaction and visual decisions. Implement a product slice only after its interaction requirements are approved. No mockup or layout is approved by this authorization.
+
+**Scientific gate unchanged.** Experiment 001 NOT STARTED. No private data access, real scoring, phone work or trial in this workstream. Require explicit owner start approval and a future midnight under [spec §7](spec.md#7-experiment-001-data-contract). Preserve the validated collector, method, v2 list and recovery plan. Parallel development does not change the 14-day clock.
+
+## Build 004 — accepted baseline and historical evidence
 
 - **Build 004 — System Validation** authorized on 2026-12-26. **READY for Experiment 001 on the validated C12. AWAITING EXPLICIT START APPROVAL.** Owner accepted [physical evidence](#2026-12-27--build-004-supervised-physical-validation-completed-continuation), monitored limitations, local storage, artifact, protocol and supervision on 2026-12-27. See [final review](#independent-readiness-review-and-responses).
 - **Mandatory catalogue correction implemented** — comparable complete baseline restores later links while earlier gaps remain uncertain. JVM/host export checks exercise multi-boot recovery and altered future data. Physical reboot safety-skipped. Do not claim physical proof or immunity to undetected clock changes.

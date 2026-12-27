@@ -14,3 +14,12 @@ local.properties
 *.keystore
 *.apk
 *.log
+
+# REFLECT Lab environments and local output
+__pycache__/
+*.py[cod]
+.venv/
+lab/output/
+lab/private/
+*.npy
+*.npz
