@@ -1,0 +1,7 @@
+com.reflect.launcher
+com.oppo.launcher/com.oppo.launcher.Launcher
+com.oppo.launcher/com.android.quickstep.RecentsActivity
+com.google.android.permissioncontroller/com.android.permissioncontroller.role.ui.DefaultAppActivity
+com.google.android.permissioncontroller/com.android.permissioncontroller.role.ui.HomeSettingsActivity
+com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity
+com.android.systemui/com.android.systemui.usb.UsbDebuggingActivity
