@@ -1,6 +1,6 @@
 # REFLECT — Experiment 001 and build specification
 
-**Status** — Frozen Revision 5 with owner amendments through 2026-12-27. The analysis decisions in §6 and exclusion policy in §7.1 supersede earlier open points. The remaining operational contract is fixed for final owner review. Only `STATE.md` records authorization. This file is the sole normative experiment specification.
+**Status** — Frozen Revision 5 with owner amendments through 2026-12-27. The analysis decisions in §6 and exclusion policy in §7.1 supersede earlier open points. The owner accepted the Build 004 artifact and operating contract in §7, including supervision, storage and monitoring. Only `STATE.md` records authorization. This file is the sole normative experiment specification.
 
 ## 1. Research question and scope
 

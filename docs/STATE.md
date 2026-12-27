@@ -2,10 +2,10 @@
 
 ## Active build — sole authorization record
 
-- **Build 004 — System Validation** authorized by the owner on 2026-12-26. **PHYSICAL VALIDATION COMPLETE (continuation); HOLD before Experiment 001**. See [Build 004 physical validation completion](#2026-12-27--build-004-supervised-physical-validation-completed-continuation). Owner authorized pragmatic direct implementation and integration, Home-entry usage imports without a 24h cap, full coverage before resolved context, a single tools button and per-visit scroll reset.
+- **Build 004 — System Validation** authorized on 2026-12-26. **READY for Experiment 001 on the validated C12. AWAITING EXPLICIT START APPROVAL.** Owner accepted [physical evidence](#2026-12-27--build-004-supervised-physical-validation-completed-continuation), monitored limitations, local storage, artifact, protocol and supervision on 2026-12-27. See [final review](#independent-readiness-review-and-responses).
 - **Mandatory catalogue correction implemented** — comparable complete baseline restores later links while earlier gaps remain uncertain. JVM/host export checks exercise multi-boot recovery and altered future data. Physical reboot safety-skipped. Do not claim physical proof or immunity to undetected clock changes.
-- **Experiment 001 NOT STARTED.** Owner accepted the reported C12 evidence and authorized the exact exclusion amendment and final readiness audit. [Protocol and frozen v2 policy](spec.md#7-experiment-001-data-contract). No new device access or model scoring. Independent readiness and remaining owner dispositions below. Only explicit final owner approval can start the 14-day clock.
-- **Code candidate** `f006cd8501de07c425dc91b01dd56d0cb2a1f120` on main. Lead integrated drafts and finished implementation directly. No pending worker handoffs. Independent reviewer `/root/independent_validation` recommends supervised testing only. Use [the revised C12 procedure](build004/agent4/TASK.md#supervised-c12-procedure--revised-for-owner-realignment), never the old kill/reboot steps. No collection, daily driving or trial authorized.
+- **Experiment 001 NOT STARTED.** The next decision is separate owner start approval naming a future Asia/Kolkata midnight. Only then run supervised setup and verify the private development checkpoint before the approved cut. No scheduled action, new device access, trial, model scoring or Build 005. Last verified C12 state is stock Home, REFLECT stopped and Usage access off.
+- **Frozen collector** `f006cd8501de07c425dc91b01dd56d0cb2a1f120`, 4/004, schema/export 1. [Protocol and offline v2 policy](spec.md#7-experiment-001-data-contract) reviewed at `81447d8`. Use [the revised safety card](build004/agent4/TASK.md#safety-card-and-b03-12), never the old kill/reboot steps.
 
 ### Build 004 — original assignments (historical scope, superseded by realignment below)
 
@@ -582,7 +582,10 @@ Owner authorized the C12 exclusion correction and completion of the operational 
 - Medium inventory issue — a change observed after re-entering Home can leave a plausible older set despite the target surviving. Spec §7.2 now quarantines uncertain visits across all models and forbids backdating. In set6 the three additions were observed during a zero-request visit. No affected request identified in that visit. Unseen changes remain possible.
 - Owner explicitly accepted the listed C12 limitations with monitoring and private storage/retention terms including Android modes, unsynced local handling, verified encrypted backups and owner-controlled deletion. This is approval of terms only, not verification of a backup or permission to start.
 
-**HOLD for final review.** No automatic gate change. No Build 005, trial or collection.
+- Independent inspection of `81447d8` closed both medium findings and confirmed USB boundaries, with clean whitespace checks. Owner explicitly accepted the unchanged 4/004 artifact, spec §7 protocol including eligibility, policy v2, and supervision terms for readiness only. Ordinary untethered owner use is conditional on separate start approval. Setup, daily transfers and recovery checks require owner supervision over USB. No autonomous operation.
+- Recompiled the amended Kotlin tests offline (1 executed, 16 up-to-date). Lead and independent reviewer each ran the rebuilt `ExclusionPolicyChecksKt` successfully. Rechecked both artifact digests and unchanged production tree. **Final lead and independent recommendation — READY** under the accepted monitoring and recovery plan. Later Lab conformance is required before scoring.
+
+**Experiment 001 NOT STARTED.** No start date selected. No Build 005, trial or collection.
 
 ## Append future entries
 
