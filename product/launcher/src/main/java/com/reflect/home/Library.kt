@@ -82,7 +82,7 @@ fun HomeActivity.library():View {
         })
         grow(chip("Add") { capture() })
         if (inventory?.warning != null) grow(chip("Status") {
-            panel("Apps") { note(inventory?.warning.orEmpty()); option("Refresh") { reload() } }
+            panel("Apps") { note(inventory?.warning.orEmpty()); option("Refresh") { reload(refreshResources = true) } }
         })
     })
     root.addView(empty)

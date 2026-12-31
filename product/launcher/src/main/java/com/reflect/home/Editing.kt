@@ -16,7 +16,7 @@ fun HomeActivity.concealed(item:Item,seat:Int?=null) {
     when (exposure(item)) {
         Exposure.LOCKED -> panel("Profile unavailable") {
             note("Unlock the profile and refresh, or free this seat. No app or saved object will be deleted.")
-            option("Refresh") { reload() }
+            option("Refresh") { reload(refreshResources = true) }
             if (seat != null) option("Remove placement") {
                 if (book.restricted(item,Boundary.PRIVATE) && !authenticated) authenticate()
                 else panel("Free seat ${seat+1}?") {
@@ -122,7 +122,7 @@ fun HomeActivity.activate(item:Item,index:Int?=null,ref:Ref?=item.primary,confir
 private fun HomeActivity.repair(item:Item,index:Int?,reason:String="This target is unavailable.") {
     panel("Repair · ${item.label}") {
         note("$reason Its saved places will stay where they are.")
-        option("Refresh availability") { reload() }
+        option("Refresh availability") { reload(refreshResources = true) }
         if (item.id in book.items) {
             option("Choose replacement") { capture(Destination(replace=item.id)) }
             if (index != null) option("Remove this placement") { remove(index) }

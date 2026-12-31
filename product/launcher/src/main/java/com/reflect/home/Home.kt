@@ -251,7 +251,7 @@ fun HomeActivity.more() {
         }
         option("Hidden and private items") { manage() }
         if (authenticated) option("Lock private items") { authenticated=false; reload(); go(Page.HOME) }
-        option("Refresh apps") { reload() }
+        option("Refresh apps") { reload(refreshResources = true) }
         option("Change default Home") { stock() }
         option("System settings") { external(Intent(Settings.ACTION_SETTINGS)) }
     }

@@ -130,7 +130,11 @@ class Actions(private val activity: Activity) {
     }
 
     // Worker only. An incomplete result never implies removal of a saved item.
-    fun inventory(allow: (Ref) -> Boolean = { true }): Inventory {
+    internal fun inventory(
+        previous: Map<String, AppResource>, next: MutableMap<String, AppResource>,
+        book: Book, reveal: Boolean
+    ): Inventory {
+        fun allow(ref: Ref) = reveal || Boundary.PRIVATE !in book.restrictions(ref)
         val apps = mutableListOf<Entry>()
         val shortcuts = mutableListOf<Entry>()
         val unlocked = mutableSetOf<Long>()
@@ -154,7 +158,9 @@ class Actions(private val activity: Activity) {
                 if (info.user != user || component.packageName == activity.packageName) continue
                 val ref = Ref(Kind.APP, component.flattenToString(), component.packageName, serial)
                 if (!allow(ref) || info.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED != 0) continue
-                val label = attempt { info.label.caption() } ?: ref.provider
+                val app = info.applicationInfo
+                val label = appResource(ref, app.sourceDir, app.longVersionCode, previous, next,
+                    book.restrictions(ref).isEmpty()) { attempt { info.label.caption() } }
                 apps += Entry(label + suffix, ref)
             }
             if (!host) continue

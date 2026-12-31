@@ -116,7 +116,31 @@ private fun widgetChecks() {
     println("PASS · widget allocation, interruption, stale write, missing provider, resize and recovery")
 }
 
+private fun appResources() {
+    val app = Ref(Kind.APP,"tools/tools.Main","tools",2)
+    var reads = 0
+    val first = mutableMapOf<String,AppResource>()
+    check(appResource(app,"A",1,emptyMap(),first,true) { reads++; "Tools" } == "Tools")
+    val next = mutableMapOf<String,AppResource>()
+    check(appResource(app.copy(id=uniqueId()),"A",1,first,next,true) { error("reread") } == "Tools")
+    check(next[app.key] === first[app.key] && reads == 1)
+    for (other in listOf(app.copy(profile=3),app.copy(target="tools/tools.Other"))) {
+        check(appResource(other,"A",1,first,next,true) { "Other" } == "Other")
+    }
+    for ((path,version) in listOf("B" to 1L,"A" to 2L)) {
+        check(appResource(app,path,version,first,next,true) { "Updated" } == "Updated")
+        check(next[app.key] !== first[app.key])
+    }
+    val excluded = mutableMapOf<String,AppResource>()
+    check(appResource(app,"A",1,first,excluded,false) { "Restricted" } == "Restricted")
+    check(appResource(app.copy(kind=Kind.SHORTCUT),"A",1,first,excluded,true) { "Shortcut" } == "Shortcut")
+    check(appResource(app,"B",2,first,excluded,true) { null } == app.provider)
+    check(excluded.isEmpty())
+    println("PASS · app resource reuse, profile, component, updates, restrictions and failed lookup")
+}
+
 fun main() {
+    appResources()
     check(canShowContent(false,false,false,true,true))
     for (slow in listOf(true,false)) check(!canShowContent(true,slow,false,true,true))
     check(!canShowContent(false,false,true,true,true))

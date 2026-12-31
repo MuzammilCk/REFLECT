@@ -54,6 +54,13 @@ class HomeActivity : Activity() {
     private var listening = false
     private val icons = LruCache<String,Drawable.ConstantState>(48)
 
+    private var resourcesByApp:Map<String,AppResource> = emptyMap()
+
+    private fun dropResources() {
+        resourcesByApp = emptyMap()
+        icons.evictAll()
+    }
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -94,7 +101,7 @@ class HomeActivity : Activity() {
         if (!hasFocus && foreground && panel?.isShowing != true) {
             if (authenticated || opening || selected != null) {
                 interrupt()
-                icons.evictAll()
+                dropResources()
                 render()
             }
         }
@@ -118,7 +125,7 @@ class HomeActivity : Activity() {
         actions.start {
             if (foreground) {
                 interrupt()
-                icons.evictAll()
+                dropResources()
                 inventory = null
                 render()
                 reload()
@@ -134,7 +141,9 @@ class HomeActivity : Activity() {
         scan++
         actions.stop()
         listen(false)
-        icons.evictAll()
+        // Only artwork from unrestricted apps may cross a pause. Wait for a fresh
+        // inventory before exposing it, including after device or profile unlock.
+        for (key in icons.snapshot().keys) if (key !in resourcesByApp) icons.remove(key)
         inventory = null
         // Remove sensitive views before another activity owns the foreground.
         window.decorView.findViewById<View>(android.R.id.content)?.visibility = View.INVISIBLE
@@ -299,7 +308,7 @@ class HomeActivity : Activity() {
                 undo = if (reversible && foreground && started == epoch) old.book else null
                 if (old.book.policies != next.policies) {
                     authenticated = false
-                    icons.evictAll()
+                    dropResources()
                     inventory = null
                 }
                 if (foreground) {
@@ -317,16 +326,22 @@ class HomeActivity : Activity() {
         }
     }
 
-    fun reload() {
+    fun reload(refreshResources:Boolean = false) {
+        if (refreshResources) dropResources()
         val current = revision ?: return
         if (!foreground || busy) return
         val request = ++scan
         val reveal = authenticated
-        worker({ actions.inventory { ref ->
-            reveal || Boundary.PRIVATE !in current.book.restrictions(ref)
-        } }) { fresh ->
+        val previous = resourcesByApp
+        val next = mutableMapOf<String,AppResource>()
+        worker({ actions.inventory(previous,next,current.book,reveal) }) { fresh ->
             if (!foreground || request != scan || busy) return@worker
             if (current !== revision || reveal != authenticated) { reload(); return@worker }
+            // Commit the worker's resources only alongside its accepted scan.
+            resourcesByApp = if (fresh == null) emptyMap() else next
+            for (key in icons.snapshot().keys) {
+                if (previous[key] == null || previous[key] !== resourcesByApp[key]) icons.remove(key)
+            }
             inventory = fresh ?: Inventory(emptyList(),emptyList(),"Apps unavailable · Retry", emptySet())
             render()
             val resume = deferred
