@@ -245,6 +245,7 @@ class HomeActivity : Activity() {
                 if (isDestroyed) return@runOnUiThread
                 revision = state
                 failed = state == null
+                slow = false
                 busy = false
                 if (foreground) { render(); reload() }
             }
