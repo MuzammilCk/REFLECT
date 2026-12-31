@@ -15,7 +15,7 @@ Design first for Muzammil and the 3 GB Realme C12. The launcher is the interface
 
 ### Parallel development after Build 004
 
-The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. Engineering can start a slice when the owner approves its interaction requirements, even while typography, colors and motion are being refined. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
+The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. After separate founder authorization for production, engineering can implement approved interactions while typography, colours and motion are refined. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
 
 Build 004 remains the observational instrument. Lab can exercise the six frozen models and paired comparisons on generated histories before collection. The scientific verdict informs whether and where to try behavioural adaptation. Neither a contextual win nor completion of collection is a prerequisite for designing a fast, dependable launcher.
 
@@ -23,7 +23,7 @@ Build 004 remains the observational instrument. Lab can exercise the six frozen 
 
 1. **Scientific instrumentation, Builds 001–004 · complete.** The accepted neutral alphabetical Home is frozen for observation.
 2. **Behavioural discovery.** Experiment 001 and REFLECT Lab evaluate the frozen alternatives on 14 valid days after separate start approval. Synthetic engineering proceeds now.
-3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. Stable anchors, a bounded Now area, search, alphabetical fallback and software lock are options. No layout or adaptive slot count has been approved.
+3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. The founder selected modular ARC Spaces. Precise layouts, optional gestures, software lock and any adaptive presentation remain open.
 
 **After Experiment 001**, use the simplest supported winner if an approved interaction benefits from prediction. A simple baseline winning is a useful result. If context adds little, investigate why before seeking more signals. If the comparison is inconclusive, prioritize deterministic access and control and examine sparsity and variance. None of these outcomes prevents a complete daily driver.
 
@@ -42,6 +42,16 @@ These depend on lived needs and evidence after the daily-driver evaluation. No b
 
 Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
 
+### ARC Spaces · founder direction of 31 December 2026
+
+One installed REFLECT product launcher. ARC is its signature interaction, open, asymmetric and oriented to the thumb. Curvature should serve reach and spatial memory. Avoid a centred radial wheel or compulsory rings. The founder owns placement. Intelligence never moves objects.
+
+- **Shared Core** handles discovery, durable objects and their actions, collection membership, explicit preferences, privacy and Android services. People, apps, documents, places and media are peers. Everyday use works with Usage access and intelligence off. Productivity and continuity remain optional.
+- **STROKE** explores one curved sweep and a fixed everyday row. **CURRENT** explores two-dimensional Outer and Near Banks with editable seats. Each owns its Home arrangement, geometry, hand profiles and interactions. Switching is manual and restores the destination layout. Neither Space has production acceptance or default status.
+- **Appearance** is independent of Space. Explore either Space in either palette. Future Spaces can follow the same boundaries. DRIFT and FLOW remain archived.
+
+ChatGPT leads CURRENT and Gemini leads STROKE. Claude is an optional reviewer. The [Build 005 plan](build005/PLAN.md) reconciles the handoff and evidence limits. DC-004B supplies experimental references. Exact geometry, navigation, gesture thresholds and native widget residence still require decisions.
+
 ### Build 005 engineering brief for the design team
 
 Design for the C12 first. Its 720 × 1600 screen at density 320 gives roughly 360 × 800 dp **before** system insets. Keep system edge gestures clear. At 60 Hz a frame is about 16.7 ms. App lookup, storage, icon decoding and any model work belong off the UI thread. The physical power button is broken. Keep a reachable recovery route, support the proven wake path and never depend on a new locking permission for basic access.
@@ -54,9 +64,9 @@ Design for the C12 first. Its 720 × 1600 screen at density 320 gives roughly 36
 | Current list eagerly binds text buttons. The device has 3 GB RAM and showed cold-start costs. | Benchmark only the approved product surface. If icons are required, load visible items with bounded caching and invalidate changed entries. | What must be usable first? Provide the smallest and largest layouts, text scaling, motion limits and one-handed reach expectations. |
 | The collector has no adaptive UI or goal representation. | Keep explicit preferences separate from prediction. Start with a deterministic local override rule and a working manual path. No online training or shared behavioural store. | What can be fixed, suppressed, restored or overridden? When may suggestions change? What happens without evidence or after a conflict? |
 
-**First handoff requested.** For one common journey and one recovery journey, provide starting state, intended outcome, gesture or action, state transitions, cancellation and fallback, what stays stable, accessibility needs and observable acceptance checks. Indicate what the owner has approved and which parts are still options. Use invented apps and histories. A low-fidelity interaction flow is enough to unblock engineering.
+**Next design handoff.** For one common launch and one recovery journey in each Space, provide starting state, intended outcome, gesture or action, state transitions, cancellation and fallback, what stays stable, accessibility needs and observable acceptance checks. Indicate what the owner has approved and which parts are still options. Use invented apps and histories. A low-fidelity flow is enough for interaction review.
 
-**Smallest implementation path.** Keep the present native Kotlin approach until an approved interaction demonstrates a reason to change it. Build the first end-to-end manual launch and recovery slice in a separate product target with a distinct application ID and storage. No product dependency on the collector, Lab, private exports or Usage access. Add preference persistence when the owner defines its meaning. Share only logic that both targets demonstrably need. No new Android module or product installation is needed for planning.
+**Smallest implementation path.** Keep the present native Kotlin approach until an approved interaction demonstrates a reason to change it. Build the first end-to-end manual launch and recovery slice in a separate product target with a distinct application ID and storage. No product dependency on the collector, Lab, private exports or Usage access. Add preference persistence when the owner defines its meaning. Keep shared product logic within the new launcher and the collector frozen. No new Android module or product installation is needed for planning.
 
 ## Components
 
