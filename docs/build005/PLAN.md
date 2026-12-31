@@ -1,6 +1,6 @@
 # Build 005 · One REFLECT Home with modular ARC Spaces
 
-31 December 2026 · Codex engineering plan against `55b0c08`. [STATE](../STATE.md) controls authorization. **Planning only. No production approval, native build, device operation or migration.** The numbered stages below describe future work.
+31 December 2026 · Codex engineering plan against `55b0c08`. [STATE](../STATE.md) controls authorization. The initial planning-only handoff is preserved in Git at `7699e64`. The founder subsequently delegated native implementation. The numbered stages describe the intended sequence. See §8 for current delivery and validation boundaries.
 
 ## 1. What is settled
 
@@ -118,9 +118,9 @@ These are dependency stages within one product. No stage self-authorizes. Stages
 
 ## 7. Evidence, limitations and decisions
 
-**Gate conflict.** DC-004B §07 places the 20-object and native checks before separate native authorization. Constitution §9 describes pre-production evidence. This checkout has no product to exercise. Keep the independent 55+ mobile-launcher research requirement open, tracking unique version, link, mechanism, limitations and evidence type without pooling inherited counts. Keep the 20 desired-object audit open on authorized non-research Android 10/11 hardware, recording provider version, mechanism, capture, open, restart, revoke and repair including contacts and widgets. The existing min SDK 30 baseline covers Android 11. Prefer Android 11 for product checks. Android 10 compatibility requires a separate scope decision.
+**Gate conflict.** DC-004B §07 places the 20-object and native checks before separate native authorization. Constitution §9 describes pre-production evidence. At the planning baseline there was no product to exercise. Keep the independent 55+ mobile-launcher research requirement open, tracking unique version, link, mechanism, limitations and evidence type without pooling inherited counts. Keep the 20 desired-object audit open on authorized non-research Android 10/11 hardware, recording provider version, mechanism, capture, open, restart, revoke and repair including contacts and widgets. The existing min SDK 30 baseline covers Android 11. Prefer Android 11 for product checks. Android 10 compatibility requires a separate scope decision.
 
-**Proposed founder resolution.** Retain pre-native research and feasibility work wherever possible with existing facilities, then explicitly allow an isolated implementation before requiring product-specific evidence for acceptance. Alternatively authorize a strictly scoped feasibility exercise first. No gate is waived or considered met. No dependency on a Claude or Gemini reply.
+**Sequence adopted under the subsequent delegation.** Proceed with isolated native development. Retain the independent research, feasibility and product-specific evidence requirements for acceptance. No gate is waived or considered met. No dependency on a Claude or Gemini reply.
 
 **Prototype evidence first.** Independently cross-test both offline references through their UI, including denied storage, real reload and focus restoration. Correct blocking P0 defects and rerun before equal-content browser trials on approved non-research hardware. Use identical synthetic content, tap-only, neutral palette, equal practice, alternating order and Observe/Assist off. Assess hand fit while stationary, save only confirmed geometry, and keep optional gesture trials separate. None of this substitutes for the native comparison below.
 
@@ -150,3 +150,22 @@ ChatGPT leads CURRENT and Gemini leads STROKE. For each supply a normal launch a
 | Appearance and reach | Global tokens first. Decide defaults, per-Space overrides, motion, labels, seated reach and calibration after personal testing. | Visual acceptance |
 
 The founder retains the production, physical validation and acceptance decisions. Research collection remains separately gated in [spec §7.3](../spec.md#73-collection-and-recovery-protocol).
+
+## 8. Delivered candidate and supervised validation
+
+**Build 005 · validation candidate.** The isolated Gradle root is [product](../../product/) and the application is `com.reflect.home` (5/005, Android 11+). Build from the repository root with `product/check.sh` using the cached toolchain recorded in STATE. It targets only the product build. A debug signature is for supervised validation only. Keep the separate test APK off normal installations. No schema predecessor exists. There is no collector or prototype data migration.
+
+### First use
+
+- Launch REFLECT from the current launcher before considering the Home role. Choose STROKE or CURRENT. Preview a six-app alphabetical starter when available, or start empty. **Everything** works before setup. Use **More** for the other Space, left/right arrangement, paper/night/system appearance, shared widgets, protected items, refresh and both Settings exits.
+- Tap a seat to open its default or a collection. Tap an empty seat to add an object. **Shape** then two seats moves or swaps. Select the same occupied seat twice to edit. A held press or the visible Actions button in Everything also opens object controls. Ordinary reversible edits expose one undo until interruption or another edit.
+- Use **Add** to save to the library or a seat. A shortcut requires Home access. Personal links use HTTPS, places can also use coordinates. Contacts are copied numbers with dial and message actions. Documents need retained read access. Review every replacement. Removing one seat leaves the object available. Deletion from REFLECT is global. Unavailable targets remain for repair.
+- **Hide** is a presentation choice. **Private** requires a configured device credential and masks protected items within REFLECT. The system chooser, providers and destination apps are outside this boundary. **Pause** asks before opening. Neither Space observes behaviour. Software locking, gesture experiments, prediction and automated continuity are deferred.
+
+### Recovery and test order · pending physical execution
+
+1. Require owner permission for this specific supervised session on a separate Android 11+ non-study device. No C12 or collector operation. Confirm safe wake, tether, device identity locally, exact reviewed APK hashes, no existing installation or previous user data at risk. Record original Home, settings and baseline. Verify the system Home picker and independent Settings route before installing or switching. Abort on any missing recovery route.
+2. Keep stock selected. Only on a disposable fresh test install, verify both packages belong to the same disposable Android user and run the separate synthetic test instrumentation targeting the product. It runs in the target process, so never run it while REFLECT is default Home. Require the exact message `PASS · 36 Android layouts and isolated SQLite recovery` from `com.reflect.home.test/com.reflect.home.test.ArcChecks`. Stop on any missing or failed result before role changes. The fixture uses detached Android Views and a unique temporary database. It cannot verify real screen composition or TalkBack.
+3. From stock Home open REFLECT as an app, choose each Space, place a harmless app, verify switching and both Settings routes. Check profile loss and interruption handling with synthetic fixtures wherever possible. Require a working exit after returning. Only then consider explicit owner selection of REFLECT in the system picker. Keep stock available.
+4. Rehearse §7 journeys, with cancellations, Home repeats, unlock, text and keyboard changes, named profile states, service availability, real grants, pinning, denied widget bind, reconfiguration, restart and stock comparisons. Use only consented disposable objects. Record non-sensitive counts, duration, frame and resource summaries. No screenshots, raw content, device IDs, or private provider details in Git.
+5. On a dead end, privacy leak, lost state, instability, owner request or disconnection, stop. Restore the original Home through system Settings or the external Home picker. Confirm visually and twice by resolution before stopping REFLECT. Restore changed settings, verify shutdown and remove only authorized disposable fixtures. No forced teardown of active Home, power button, reboot, OEM bypass or automatic uninstall. Follow the same restoration at normal close.
