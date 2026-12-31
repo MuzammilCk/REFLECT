@@ -1,0 +1,126 @@
+package com.reflect.home
+
+import java.nio.file.Files
+import java.security.MessageDigest
+
+private fun rejected(block:()->Unit) = check(runCatching(block).isFailure)
+private fun roundTrip(book:Book) = Codec.decode(Codec.encode(book)).also { check(it == book) }
+
+private fun layouts() {
+    val app = Item("Camera",listOf(Ref(Kind.APP,"camera/camera.Lens","camera",7)),alias="Lens")
+    val pdf = Item("Reading",listOf(Ref(Kind.DOCUMENT,"content://test/document/id")))
+    val collection = Item("Weekend",emptyList(),members=listOf(pdf.id))
+    val initial = Book().save(app).save(pdf).save(collection).enter(Space.STROKE)
+    val stroke = initial.edit(Layout(left = true).put(0,pdf.id).put(1,collection.id).put(7,app.id))
+    val other = roundTrip(stroke.enter(Space.CURRENT))
+    check(other.layout.seats.all { it==null } && !other.layout.left)
+    val both = other.edit(other.layout.put(4,pdf.id).put(0,app.id).swap(4,7))
+    val back = roundTrip(both.enter(Space.STROKE,Layout()).copy(appearance=Appearance.NIGHT))
+    check(back.layout == stroke.layout && back.enter(Space.CURRENT).layout == both.layout)
+    check(back.placements(pdf.id).values.sum()==2 && app.matches("LenS"))
+    val rename = roundTrip(back.save(pdf.copy(label="Story")))
+    check(rename.items.getValue(collection.id).members.single()==pdf.id)
+    check(rename.enter(Space.CURRENT).items[rename.enter(Space.CURRENT).layout.seats[7]]?.label=="Story")
+    val remove = roundTrip(rename.edit(rename.layout.put(0,null)))
+    check(pdf.id in remove.items && remove.placements(pdf.id)==mapOf(Space.CURRENT to 1))
+    check(roundTrip(remove.delete(collection.id)).items.containsKey(pdf.id))
+    val deleted = roundTrip(rename.delete(pdf.id))
+    check(deleted.items.getValue(collection.id).members.isEmpty() && deleted.placements(pdf.id).isEmpty())
+    check(deleted.layout.seats[7] == app.id)
+    rejected { roundTrip(rename.edit(rename.layout.put(2,"missing"))) }
+    rejected { roundTrip(rename.save(collection.copy(members=listOf(collection.id)))) }
+    rejected { roundTrip(rename.save(app.copy(defaultId="missing"))) }
+    rejected { roundTrip(rename.save(app.copy(id="duplicate ref"))) }
+    val bytes = Codec.encode(rename)
+    rejected { Codec.decode(bytes.copyOf(bytes.size-1)) }
+    bytes[40] = (bytes[40].toInt() xor 1).toByte()
+    rejected { Codec.decode(bytes) }
+    val future = Codec.encode(rename).drop(32).toByteArray()
+    future[3] = 42
+    rejected { Codec.decode(MessageDigest.getInstance("SHA-256").digest(future)+future) }
+    val many = (1..1500).map { Item("Item $it",listOf(Ref(Kind.LINK,"https://example.invalid/$it"))) }
+    roundTrip(Book(items=many.associateBy { it.id }))
+    println("PASS · configuration, independent Spaces, membership, editing, invalid data and restart")
+}
+
+private fun privacy() {
+    val ref = Ref(Kind.APP,"a/a.Main","a",7)
+    val a = Item("A",listOf(ref))
+    val b = Item("B",listOf(ref.copy(id=uniqueId())))
+    val other = Item("Other",listOf(ref.copy(profile=9,id=uniqueId())))
+    val shortcut = Item("Action",listOf(Ref(Kind.SHORTCUT,"go","a",7)))
+    val profiles = setOf(7L,9L)
+    val first = roundTrip(Book().save(a).save(b).protect(a,Boundary.PRIVATE,true))
+    check(first.exposure(b,profiles)==Exposure.PRIVATE)
+    check(first.exposure(b,emptySet(),true)==Exposure.LOCKED)
+    check(first.exposure(other,profiles)==Exposure.VISIBLE)
+    check(first.exposure(shortcut,profiles)==Exposure.PRIVATE)
+    check(first.exposure(shortcut,profiles,true)==Exposure.VISIBLE)
+    val alternate = Item("Alternate",listOf(Ref(Kind.APP,"b/b.Main","b",7),ref))
+    check(first.exposure(alternate,profiles)==Exposure.PRIVATE)
+    check(first.delete(a.id).exposure(b,profiles)==Exposure.PRIVATE)
+    val replacement = a.copy(refs=other.refs,defaultId=other.defaultId)
+    check(first.replace(a,replacement).exposure(other,profiles)==Exposure.PRIVATE)
+    val hidden = first.protect(a,Boundary.PRIVATE,false).protect(a,Boundary.HIDDEN,true)
+    check(hidden.exposure(b,profiles)==Exposure.HIDDEN)
+    check(hidden.exposure(other,profiles)==Exposure.VISIBLE)
+    val site = Ref(Kind.LINK,"https://example.invalid/")
+    val policy = Book().protect(Item("Site",listOf(site)),Boundary.PRIVATE,true)
+    check(policy.exposure(Item("Play",listOf(site.copy(kind=Kind.MEDIA))),profiles)==Exposure.PRIVATE)
+    println("PASS · privacy, aliases, profile separation and secondary actions")
+}
+
+private fun actions() {
+    for (kind in listOf(Kind.LINK,Kind.MEDIA,Kind.PLACE)) {
+        check(safeLink("HTTPS://EXAMPLE.INVALID:443",kind)=="https://example.invalid/")
+        for (url in listOf("file:///tmp","javascript:bad","intent:bad","https://name@a.test",
+            "https://a.test/%00","https://a.test:65536/","http://a.test","https://a.test/\ntext",
+            "https://a.test/\u202Etest","https://127.0.0.1/"))
+            check(safeLink(url,kind)==null)
+    }
+    check(safeLink("geo:0,0",Kind.PLACE)=="geo:0,0")
+    check(safeLink("geo:91,0",Kind.PLACE)==null && safeLink("geo:0,0",Kind.MEDIA)==null)
+    check(recipient("+1 (555) 010-0")=="+15550100")
+    for (number in listOf("*123#","555;1","555,456","555?body=test","", "1+3"))
+        check(recipient(number)==null)
+    println("PASS · restricted link and recipient parsing")
+}
+
+private fun widgetChecks() {
+    val dir = Files.createTempDirectory("reflect-synthetic").toFile()
+    try {
+        val state = WidgetState(dir)
+        val slot = WidgetSlot(1,WidgetKey("provider","Widget",3))
+        val released = mutableListOf<Int>()
+        state.reserve(slot)
+        rejected { state.reserve(slot) }
+        check(state.reconcile(intArrayOf(1,2),slot,released::add)==listOf(slot))
+        check(released==listOf(2))
+        val saved = slot.copy(pending=false)
+        state.change(slot,saved)
+        rejected { state.change(slot,null) }
+        val resized = saved.copy(width=120,height=240)
+        state.change(saved,resized)
+        state.reserve(slot.copy(id=3))
+        check(WidgetState(dir).reconcile(intArrayOf(3),null,released::add)==listOf(resized))
+        check(released.last()==3)
+        state.change(resized,null)
+        check(state.reconcile(intArrayOf(1),null,released::add).isEmpty())
+        dir.resolve("widgets").writeBytes(byteArrayOf(0,0,0,9))
+        rejected { state.reconcile(intArrayOf(),null,released::add) }
+    } finally {
+        dir.resolve("widgets").delete()
+        dir.resolve("widgets.new").delete()
+        dir.delete()
+    }
+    println("PASS · widget allocation, interruption, stale write, missing provider, resize and recovery")
+}
+
+fun main() {
+    layouts()
+    privacy()
+    actions()
+    widgetChecks()
+    geometryChecks()
+    println("PASS · 12000 synthetic layouts across scale, size, hand and content")
+}

@@ -1,0 +1,133 @@
+package com.reflect.home
+
+import java.util.UUID
+
+enum class Space { STROKE, CURRENT }
+enum class Kind { APP, SHORTCUT, CONTACT, DOCUMENT, LINK, PLACE, MEDIA, COLLECTION }
+enum class Appearance { PAPER, NIGHT, SYSTEM }
+enum class Boundary { PRIVATE, HIDDEN, PAUSE }
+fun uniqueId(): String = UUID.randomUUID().toString()
+
+data class Ref(
+    val kind: Kind,
+    val target: String,
+    val provider: String = "",
+    val profile: Long = 0,
+    val action: String = "open",
+    val id: String = uniqueId()
+) {
+    // A manual URL can also represent a place or a playlist. Keep its policy across types.
+    val key: String get() = when (kind) {
+        Kind.CONTACT -> "person/$profile/" + target.filter { it.isDigit() || it == '+' }
+        Kind.APP -> "app/$profile/$target"
+        Kind.SHORTCUT -> "shortcut/$profile/$provider/$target"
+        Kind.DOCUMENT -> "document/$profile/$target"
+        else -> "link/$profile/$target"
+    }
+    val providerKey get() = "provider/$profile/$provider"
+}
+
+data class Item(
+    val label: String,
+    val refs: List<Ref>,
+    val id: String = uniqueId(),
+    val defaultId: String? = refs.firstOrNull()?.id,
+    val alias: String = "",
+    val members: List<String> = emptyList()
+) {
+    val primary get() = refs.firstOrNull { it.id == defaultId }
+    val kind get() = primary?.kind ?: Kind.COLLECTION
+}
+
+data class Layout(
+    val seats: List<String?> = List(9) { null },
+    val left: Boolean = false
+) {
+    fun put(index: Int, id: String?) = copy(seats = seats.toMutableList().apply { set(index,id) })
+    fun swap(a: Int, b: Int) = put(a, seats[b]).put(b, seats[a])
+}
+
+data class Book(
+    val items: Map<String, Item> = emptyMap(),
+    val layouts: Map<Space, Layout> = emptyMap(),
+    val active: Space? = null,
+    val appearance: Appearance = Appearance.SYSTEM,
+    val policies: Map<String, Set<Boundary>> = emptyMap()
+) {
+    val layout get() = layouts.getValue(requireNotNull(active))
+    val refs get() = items.values.flatMap { it.refs }
+
+    fun validate(): Book {
+        require(active == null && layouts.isEmpty() || active != null && layouts.containsKey(active))
+        require(items.size <= 10000 && policies.size <= 50000)
+        layouts.values.forEach { l ->
+            require(l.seats.size == 9 && l.seats.all { it == null || it in items })
+        }
+        val refIds = hashSetOf<String>()
+        items.forEach { (id,item) ->
+            require(id.isNotBlank() && item.id == id && item.label.isNotBlank())
+            require(item.label.length <= 256 && item.alias.length <= 512)
+            if (item.refs.isEmpty()) {
+                require(item.defaultId == null)
+                require(item.members.distinct() == item.members)
+                item.members.forEach { require(items.getValue(it).refs.isNotEmpty()) }
+            } else {
+                require(item.primary != null && item.members.isEmpty() && item.refs.size <= 32)
+                item.refs.forEach {
+                    require(it.kind != Kind.COLLECTION && it.target.isNotBlank() && it.profile >= 0)
+                    require(it.id.isNotEmpty() && refIds.add(it.id))
+                }
+            }
+        }
+        return this
+    }
+
+    fun save(item: Item) = copy(items = items + (item.id to item))
+    fun edit(l: Layout) = copy(layouts = layouts + (requireNotNull(active) to l))
+    fun enter(space: Space, starter: Layout = Layout()): Book =
+        copy(active = space, layouts = if (space in layouts) layouts else layouts + (space to starter))
+
+    fun placements(id: String): Map<Space, Int> =
+        layouts.mapValues { (_,l) -> l.seats.count { it == id } }.filterValues { it > 0 }
+
+    fun delete(id: String): Book = copy(
+        items = (items - id).mapValues { (_,v) -> v.copy(members = v.members - id) },
+        layouts = layouts.mapValues { (_,l) -> l.copy(seats = l.seats.map { it?.takeUnless { key -> key == id } }) }
+    )
+
+    fun restrictions(ref: Ref) = policies[ref.key].orEmpty() + policies[ref.providerKey].orEmpty()
+    fun restricted(item: Item, rule: Boundary) = item.refs.any { rule in restrictions(it) }
+    fun protect(item: Item, rule: Boundary, enabled: Boolean): Book {
+        val updated = policies.toMutableMap()
+        for (ref in item.refs) {
+            val keys = if (ref.kind == Kind.APP && rule == Boundary.PRIVATE)
+                setOf(ref.key,ref.providerKey) else setOf(ref.key)
+            for (key in keys) {
+                val old = updated[key].orEmpty()
+                val flags = if (enabled) old + rule else old - rule
+                if (flags.isEmpty()) updated.remove(key) else updated[key] = flags
+            }
+        }
+        return copy(policies = updated)
+    }
+
+    // Replacement cannot silently remove privacy or reveal a previously protected target.
+    fun replace(old: Item, replacement: Item): Book {
+        require(old.id == replacement.id && old.refs.isNotEmpty() && replacement.refs.isNotEmpty())
+        return Boundary.entries.filter { restricted(old,it) }
+            .fold(save(replacement)) { book,rule -> book.protect(replacement,rule,true) }
+    }
+}
+
+enum class Exposure { LOCKED, PRIVATE, HIDDEN, VISIBLE }
+
+fun Book.exposure(item: Item, unlockedProfiles: Set<Long>, authenticated: Boolean = false): Exposure = when {
+    item.refs.any { (it.kind == Kind.APP || it.kind == Kind.SHORTCUT) && it.profile !in unlockedProfiles } ->
+        Exposure.LOCKED
+    !authenticated && restricted(item,Boundary.PRIVATE) -> Exposure.PRIVATE
+    restricted(item,Boundary.HIDDEN) -> Exposure.HIDDEN
+    else -> Exposure.VISIBLE
+}
+
+fun Item.matches(query: String) = label.contains(query.trim(), ignoreCase = true) ||
+    alias.contains(query.trim(), ignoreCase = true)

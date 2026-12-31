@@ -1,0 +1,10 @@
+<resources>
+    <style name="Reflect" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F2E9</item>
+        <item name="android:colorAccent">#2456A6</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F5F2E9</item>
+        <item name="android:navigationBarColor">#F5F2E9</item>
+    </style>
+</resources>
