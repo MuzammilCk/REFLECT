@@ -222,7 +222,7 @@ class HomeActivity : Activity() {
     fun showEscapeIfSlow() {
         val token = epoch
         window.decorView.postDelayed({
-            if (foreground && token == epoch && (opening || busy)) {
+            if (foreground && (busy || token == epoch && opening)) {
                 slow = true
                 render()
             }
@@ -232,6 +232,7 @@ class HomeActivity : Activity() {
     fun readBook() {
         busy = true
         failed = false
+        if (foreground) render()
         writer.execute {
             val state = try { store.load() } catch (_:Exception) { null }
             if (state != null) {
@@ -269,6 +270,8 @@ class HomeActivity : Activity() {
         val old = revision ?: return
         dismissPanel()
         busy = true
+        // Keep the current frame during a normal quick commit. Any navigation or
+        // delayed refresh renders recovery until the transaction has finished.
         showEscapeIfSlow()
         val started = epoch
         writer.execute {

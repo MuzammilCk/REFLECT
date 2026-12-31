@@ -8,6 +8,10 @@ cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 stdlib=$(find "$cache/org.jetbrains.kotlin/kotlin-stdlib/2.0.21" -name 'kotlin-stdlib-2.0.21.jar' -print -quit)
 apk=product/launcher/build/outputs/apk/debug/launcher-debug.apk
 "$JAVA_HOME/bin/java" -cp "$classes/debug:$classes/debugUnitTest:$stdlib" com.reflect.home.ProductChecksKt
+host=product/launcher/build/host
+mkdir -p "$host"
+"$JAVA_HOME/bin/javac" -cp "$classes/debug:$stdlib" -d "$host" $(find product/launcher/src/test/host -name '*.java')
+"$JAVA_HOME/bin/java" -cp "$host:$classes/debug:$stdlib" StoreChecks
 buildTools="$ANDROID_HOME/build-tools/34.0.0"
 "$buildTools/apksigner" verify --verbose "$apk"
 "$buildTools/aapt2" dump badging "$apk" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:)'

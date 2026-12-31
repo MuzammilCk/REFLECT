@@ -44,7 +44,7 @@ fun HomeActivity.render() {
         escape("Home settings") { stock() },
         escape("Settings") { external(Intent(Settings.ACTION_SETTINGS)) }
     )
-    val ready = !slow && revision != null && inventory != null && !failed
+    val ready = canShowContent(busy,slow,failed,revision != null,inventory != null)
     listen(ready && page == Page.WIDGETS)
     if (!ready) {
         middle(stack(24).apply {
@@ -183,7 +183,7 @@ private fun HomeActivity.homeField(space:Space):View {
                 }
                 item == null -> chooseSeat(index)
                 shape && from == null -> { selected = index; render() }
-                shape -> { selected = null; details(item,index) }
+                shape -> { selected = null; render(); details(item,index) }
                 else -> activate(item,index)
             }
         }

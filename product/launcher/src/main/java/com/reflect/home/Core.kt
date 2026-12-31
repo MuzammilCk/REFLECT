@@ -131,3 +131,7 @@ fun Book.exposure(item: Item, unlockedProfiles: Set<Long>, authenticated: Boolea
 
 fun Item.matches(query: String) = label.contains(query.trim(), ignoreCase = true) ||
     alias.contains(query.trim(), ignoreCase = true)
+
+// Recovery must remain reachable if Back changes the epoch during a slow write.
+fun canShowContent(busy:Boolean, slow:Boolean, failed:Boolean, stored:Boolean, scanned:Boolean) =
+    !busy && !slow && !failed && stored && scanned

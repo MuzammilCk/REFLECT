@@ -117,6 +117,10 @@ private fun widgetChecks() {
 }
 
 fun main() {
+    check(canShowContent(false,false,false,true,true))
+    for (slow in listOf(true,false)) check(!canShowContent(true,slow,false,true,true))
+    check(!canShowContent(false,false,true,true,true))
+    check(!canShowContent(false,true,false,true,true))
     layouts()
     privacy()
     actions()
