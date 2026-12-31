@@ -29,17 +29,17 @@ data class Ref(
 
 // One Activity's last accepted scan. Neither component availability nor access is cached.
 // Reuse only public app artwork and raw labels. Ref.key includes profile and component.
-internal data class AppResource(val path:String, val version:Long, val label:String)
+internal data class AppResource(val path:String, val modified:Long, val label:String)
 
 internal fun appResource(
-    ref:Ref, path:String?, version:Long, previous:Map<String,AppResource>,
+    ref:Ref, path:String?, modified:Long, previous:Map<String,AppResource>,
     next:MutableMap<String,AppResource>, publicApp:Boolean, readLabel:()->String?
 ):String {
-    if (!publicApp || ref.kind != Kind.APP || path.isNullOrEmpty()) return readLabel() ?: ref.provider
+    if (!publicApp || ref.kind != Kind.APP || modified <= 0 || path.isNullOrEmpty()) return readLabel() ?: ref.provider
     val key = ref.key
     val old = previous[key]
-    val entry = if (old != null && old.path == path && old.version == version) old
-        else AppResource(path,version,readLabel() ?: return ref.provider)
+    val entry = if (old != null && old.path == path && old.modified == modified) old
+        else AppResource(path,modified,readLabel() ?: return ref.provider)
     next[key] = entry
     return entry.label
 }

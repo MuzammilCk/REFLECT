@@ -127,14 +127,15 @@ private fun appResources() {
     for (other in listOf(app.copy(profile=3),app.copy(target="tools/tools.Other"))) {
         check(appResource(other,"A",1,first,next,true) { "Other" } == "Other")
     }
-    for ((path,version) in listOf("B" to 1L,"A" to 2L)) {
-        check(appResource(app,path,version,first,next,true) { "Updated" } == "Updated")
+    for ((path,modified) in listOf("B" to 1L,"A" to 2L)) {
+        check(appResource(app,path,modified,first,next,true) { "Updated" } == "Updated")
         check(next[app.key] !== first[app.key])
     }
     val excluded = mutableMapOf<String,AppResource>()
     check(appResource(app,"A",1,first,excluded,false) { "Restricted" } == "Restricted")
     check(appResource(app.copy(kind=Kind.SHORTCUT),"A",1,first,excluded,true) { "Shortcut" } == "Shortcut")
     check(appResource(app,"B",2,first,excluded,true) { null } == app.provider)
+    check(appResource(app,"A",0,first,excluded,true) { "Unstamped" } == "Unstamped")
     check(excluded.isEmpty())
     println("PASS · app resource reuse, profile, component, updates, restrictions and failed lookup")
 }

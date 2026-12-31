@@ -158,8 +158,9 @@ class Actions(private val activity: Activity) {
                 if (info.user != user || component.packageName == activity.packageName) continue
                 val ref = Ref(Kind.APP, component.flattenToString(), component.packageName, serial)
                 if (!allow(ref) || info.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED != 0) continue
-                val app = info.applicationInfo
-                val label = appResource(ref, app.sourceDir, app.longVersionCode, previous, next,
+                val path = info.applicationInfo.publicSourceDir
+                val modified = attempt { java.io.File(path).lastModified() } ?: 0L
+                val label = appResource(ref, path, modified, previous, next,
                     book.restrictions(ref).isEmpty()) { attempt { info.label.caption() } }
                 apps += Entry(label + suffix, ref)
             }
