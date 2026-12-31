@@ -2,17 +2,23 @@
 
 ## Active work · sole authorization record
 
-**2026-12-27 · Build 004 complete. Experiment 001 READY, NOT STARTED.** No approved start or end date. Only separate explicit owner approval naming a future Asia/Kolkata midnight permits supervised setup and the verified private checkpoint under [spec §7.3](spec.md#73-collection-and-recovery-protocol). No automatic start, trial, model scoring on personal data or access to the device in the current work.
+**2026-12-31 · Build 005 architecture and planning only.** The founder approved one product with shared Core, independent STROKE and CURRENT ARC Spaces, manual switching and orthogonal themes. The final instruction explicitly reserves production implementation for separate founder authorization. No native changes, builds, migration, installations or device access.
 
-The owner authorized parallel development after the Product Manager audit was written. Its assessment supports readiness. The later owner direction controls timing. These tracks can progress independently.
+**Build 004 complete. Experiment 001 READY, NOT STARTED.** No dates approved. Only separate explicit owner approval naming a future Asia/Kolkata midnight permits supervised setup and the verified private checkpoint under [spec §7.3](spec.md#73-collection-and-recovery-protocol). No automatic start, trial or personal-data scoring.
 
-| Track | Authorized now | Next gate |
+| Track | Current scope | Next gate |
 |---|---|---|
-| Scientific tooling | Python Lab using generated data only. Exact models, chronology, statistical analysis and regressions. | During observation only approved integrity checks may inspect study exports. Require final reconciliation, owner quality review, dataset freeze and Lab parity before any real scoring. |
-| Design | ChatGPT, Gemini and Claude define interactions, presentation and visual identity. [Engineering brief and questions](context.md#build-005-engineering-brief-for-the-design-team). | Request one launch and one recovery flow with states, cancellation, fallbacks and observable checks. No mockup or gesture is approved. |
-| Engineering | Lead assessed Android foundations. Preserve separate application identity, storage and outputs. No product Android changes yet. | Implement the corresponding Build 005 slice once its interactions have owner approval. Visual work can continue alongside it. Keep product builds off the study phone during observation. |
+| Scientific tooling | Frozen collector and isolated Lab, generated fixtures only. | Only approved integrity checks on study exports during observation. Final reconciliation, owner quality review, dataset freeze and Lab parity before real scoring. |
+| Design | ChatGPT leads CURRENT, Gemini leads STROKE. Claude optional. [Direction and brief](context.md#build-005-engineering-brief-for-the-design-team). | Complete launch and repair flows per Space. Decide first use, hands, editing, protected actions and widget residence. No default Space or production UI approved. |
+| Engineering | [Build 005 plan](build005/PLAN.md) reconciles the founder handoff with `55b0c08`. | Resolve evidence sequencing and record the first approved launch/repair flow and separate founder production authorization before implementation. No product Home on the study phone during observation. |
 
 Build 005 is the first complete personal daily driver with early explicit preference control. The [provisional Experiment 002 gate](context.md#after-build-005--provisional-experiment-002) evaluates live benefit before expanding into exploratory stages 4–7. No later study, sensor or intelligence mechanism is authorized.
+
+## Build 005 planning evidence · 31 December 2026
+
+Codex reconciled the supplied local handoff with the source and test records in plan `7699e64`. Independent read-only review found and rechecked the first-interaction approval dependency and safe shutdown wording. The 55+ launcher review, 20-object audit, browser cross-tests and native evidence remain open. DC-004B requests native results before native authorization. Founder decision needed on the proposed order in plan §7.
+
+`sha256sum -c SHA256SUMS.txt` passed for all eight local inputs under `docs/design/` (supplied untracked folder, manifest SHA-256 `adee9bc08cb4b6d76fecfd66a40d594af8cc333442cfd3595882ab049a4492a4`). Checked local links, `git diff --check`, production source against `f006cd8`, unchanged app, Lab and spec against `55b0c08`, and both frozen APK and policy digests. No browser execution, build, device access or new product test result.
 
 ## Independent readiness review and responses
 
