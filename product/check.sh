@@ -2,7 +2,7 @@
 # Run from any directory with JDK 17, SDK 35 and the cached Gradle dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-./gradlew -p product --offline --max-workers=2 :launcher:assembleDebug :launcher:compileDebugUnitTestKotlin :launcher:lintDebug
+./gradlew -p product --offline --max-workers=2 :launcher:assembleDebug :launcher:assembleDebugAndroidTest :launcher:compileDebugUnitTestKotlin :launcher:lintDebug
 classes=product/launcher/build/tmp/kotlin-classes
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 stdlib=$(find "$cache/org.jetbrains.kotlin/kotlin-stdlib/2.0.21" -name 'kotlin-stdlib-2.0.21.jar' -print -quit)
@@ -22,3 +22,7 @@ if grep -q 'uses-permission' <<<"$permissions"; then
     exit 1
 fi
 sha256sum "$apk"
+fixture=product/launcher/build/outputs/apk/androidTest/debug/launcher-debug-androidTest.apk
+"$buildTools/apksigner" verify "$fixture"
+"$buildTools/aapt2" dump xmltree "$fixture" --file AndroidManifest.xml | grep -E 'instrumentation|targetPackage|ArcChecks'
+sha256sum "$fixture"

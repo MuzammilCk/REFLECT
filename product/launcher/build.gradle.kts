@@ -11,6 +11,7 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "005"
+        testInstrumentationRunner = "com.reflect.home.test.ArcChecks"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
