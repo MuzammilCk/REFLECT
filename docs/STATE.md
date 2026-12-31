@@ -2,7 +2,9 @@
 
 ## Active work · sole authorization record
 
-**2026-12-31 · Build 005 architecture and planning only.** The founder approved one product with shared Core, independent STROKE and CURRENT ARC Spaces, manual switching and orthogonal themes. The final instruction explicitly reserves production implementation for separate founder authorization. No native changes, builds, migration, installations or device access.
+**2026-12-31 · Build 005 native production development authorized.** Following the planning handoff the founder delegated control to finish the product. This supersedes the planning-only restriction. Lead adopts the proposed evidence sequence and DC-004B tap-first flows under that delegation. Implement one separate native launcher now. Physical operation, release and final owner preference remain separate. No research changes or migration of existing data.
+
+**First interaction under delegated authority.** Choose either Space, launch a placed app by one tap or browse Everything, return to unchanged seats. An unavailable target retains its seat and opens repair, with cancel, explicit replacement, removal and stock Settings exit. Both Spaces share these semantics and keep independent arrangements. Use the [plan](build005/PLAN.md) for subsequent incremental implementation. Reversible defaults include manual hand selection, global appearance and shared widget surface. No new usage observation or prediction.
 
 **Build 004 complete. Experiment 001 READY, NOT STARTED.** No dates approved. Only separate explicit owner approval naming a future Asia/Kolkata midnight permits supervised setup and the verified private checkpoint under [spec §7.3](spec.md#73-collection-and-recovery-protocol). No automatic start, trial or personal-data scoring.
 
@@ -10,13 +12,13 @@
 |---|---|---|
 | Scientific tooling | Frozen collector and isolated Lab, generated fixtures only. | Only approved integrity checks on study exports during observation. Final reconciliation, owner quality review, dataset freeze and Lab parity before real scoring. |
 | Design | ChatGPT leads CURRENT, Gemini leads STROKE. Claude optional. [Direction and brief](context.md#build-005-engineering-brief-for-the-design-team). | Complete launch and repair flows per Space. Decide first use, hands, editing, protected actions and widget residence. No default Space or production UI approved. |
-| Engineering | [Build 005 plan](build005/PLAN.md) reconciles the founder handoff with `55b0c08`. | Resolve evidence sequencing and record the first approved launch/repair flow and separate founder production authorization before implementation. No product Home on the study phone during observation. |
+| Engineering | [Build 005 plan](build005/PLAN.md) reconciles the founder handoff with `55b0c08`. | Implement and independently review isolated product increments. Evidence requiring a native product follows implementation. No product Home on the study phone during observation. |
 
 Build 005 is the first complete personal daily driver with early explicit preference control. The [provisional Experiment 002 gate](context.md#after-build-005--provisional-experiment-002) evaluates live benefit before expanding into exploratory stages 4–7. No later study, sensor or intelligence mechanism is authorized.
 
 ## Build 005 planning evidence · 31 December 2026
 
-Codex reconciled the supplied local handoff with the source and test records in plan `7699e64`. Independent read-only review found and rechecked the first-interaction approval dependency and safe shutdown wording. The 55+ launcher review, 20-object audit, browser cross-tests and native evidence remain open. DC-004B requests native results before native authorization. Founder decision needed on the proposed order in plan §7.
+Codex reconciled the supplied local handoff with the source and test records in plan `7699e64`. Independent read-only review found and rechecked the first-interaction approval dependency and safe shutdown wording. The 55+ launcher review, 20-object audit, browser cross-tests and native evidence remain open. DC-004B requests native results before native authorization. The subsequent delegation allows the staged approach in §7. Retain the open evidence before acceptance.
 
 `sha256sum -c SHA256SUMS.txt` passed for all eight local inputs under `docs/design/` (supplied untracked folder, manifest SHA-256 `adee9bc08cb4b6d76fecfd66a40d594af8cc333442cfd3595882ab049a4492a4`). Checked local links, `git diff --check`, production source against `f006cd8`, unchanged app, Lab and spec against `55b0c08`, and both frozen APK and policy digests. No browser execution, build, device access or new product test result.
 
