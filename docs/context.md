@@ -15,7 +15,7 @@ Design first for Muzammil and the 3 GB Realme C12. The launcher is the interface
 
 ### Parallel development after Build 004
 
-The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. After separate founder authorization for production, engineering can implement approved interactions while typography, colours and motion are refined. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
+The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. The founder authorized native implementation alongside refinement of typography, colours and motion. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
 
 Build 004 remains the observational instrument. Lab can exercise the six frozen models and paired comparisons on generated histories before collection. The scientific verdict informs whether and where to try behavioural adaptation. Neither a contextual win nor completion of collection is a prerequisite for designing a fast, dependable launcher.
 
@@ -23,7 +23,7 @@ Build 004 remains the observational instrument. Lab can exercise the six frozen 
 
 1. **Scientific instrumentation, Builds 001–004 · complete.** The accepted neutral alphabetical Home is frozen for observation.
 2. **Behavioural discovery.** Experiment 001 and REFLECT Lab evaluate the frozen alternatives on 14 valid days after separate start approval. Synthetic engineering proceeds now.
-3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. The founder selected modular ARC Spaces. Precise layouts, optional gestures, software lock and any adaptive presentation remain open.
+3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. The founder selected modular ARC Spaces. The native candidate includes optional screen locking. Final layouts, additional gestures and any adaptive presentation remain open.
 
 **After Experiment 001**, use the simplest supported winner if an approved interaction benefits from prediction. A simple baseline winning is a useful result. If context adds little, investigate why before seeking more signals. If the comparison is inconclusive, prioritize deterministic access and control and examine sparsity and variance. None of these outcomes prevents a complete daily driver.
 
@@ -56,17 +56,38 @@ ChatGPT leads CURRENT and Gemini leads STROKE. Claude is an optional reviewer. T
 
 Design for the C12 first. Its 720 × 1600 screen at density 320 gives roughly 360 × 800 dp **before** system insets. Keep system edge gestures clear. At 60 Hz a frame is about 16.7 ms. App lookup, storage, icon decoding and any model work belong off the UI thread. The physical power button is broken. Keep a reachable recovery route, support the proven wake path and never depend on a new locking permission for basic access.
 
-| Existing Android evidence | Independent engineering work | Decision needed before interaction implementation |
+| Collector baseline | Product engineering direction | Interaction review |
 |---|---|---|
-| HomeActivity wires ProbeLog, CollectorCoordinator and LauncherScreen. Home callbacks can repeat within one visit. | Retain one Home activity and a simple state holder in the future product. Keep entry, focus, pause, lock and recreation distinct. | What survives Home again, Back, unlock, rotation, Recents, keyboard dismissal and a failed launch? |
+| HomeActivity wires ProbeLog, CollectorCoordinator and LauncherScreen. Home callbacks can repeat within one visit. | Retain one Home activity and a simple state holder in the separate product. Keep entry, focus, pause, lock and recreation distinct. | What survives Home again, Back, unlock, rotation, Recents, keyboard dismissal and a failed launch? |
 | LauncherScreen loads LauncherApps asynchronously and rejects stale callbacks. CatalogueTracker separately records research history. | Derive one current snapshot from LauncherApps with package, component and profile serial. Preserve duplicate labels and unavailable profiles. Keep collection and historical storage out of product runtime. | Which path always reaches every launchable app? How should duplicates, profile loss and empty/loading states behave? |
 | AppLaunch calls startMainActivity with component and current user, then records a request outcome. | Reuse launch handling and failure classification without the research writer. Resolve a current user from stable identity and invalidate obsolete targets. Never claim rendering from a successful request. | Specify rapid taps, retry, feedback, and how removal or replacement affects an active interaction. |
 | Current list eagerly binds text buttons. The device has 3 GB RAM and showed cold-start costs. | Benchmark only the approved product surface. If icons are required, load visible items with bounded caching and invalidate changed entries. | What must be usable first? Provide the smallest and largest layouts, text scaling, motion limits and one-handed reach expectations. |
 | The collector has no adaptive UI or goal representation. | Keep explicit preferences separate from prediction. Start with a deterministic local override rule and a working manual path. No online training or shared behavioural store. | What can be fixed, suppressed, restored or overridden? When may suggestions change? What happens without evidence or after a conflict? |
 
-**Next design handoff.** For one common launch and one recovery journey in each Space, provide starting state, intended outcome, gesture or action, state transitions, cancellation and fallback, what stays stable, accessibility needs and observable acceptance checks. Indicate what the owner has approved and which parts are still options. Use invented apps and histories. A low-fidelity flow is enough for interaction review.
+#### Native review handoff · ChatGPT and Gemini
 
-**Smallest implementation path.** Keep the present native Kotlin approach until an approved interaction demonstrates a reason to change it. Build the first end-to-end manual launch and recovery slice in a separate product target with a distinct application ID and storage. No product dependency on the collector, Lab, private exports or Usage access. Add preference persistence when the owner defines its meaning. Keep shared product logic within the new launcher and the collector frozen. No new Android module or product installation is needed for planning.
+Review the actual tap-first product on a 360 × 800 dp gesture phone with 3 GB RAM and a broken power button. Use these invented seat diagrams for discussion. They approximate the right-hand arrangements.
+
+```text
+Gemini · STROKE                 ChatGPT · CURRENT
+                 1 Trail          2 Maps         1 Trail
+              2 Maps
+           3 Books                  4 Private     3 Books
+         4 Private
+       5 Jazz                    9 Clock    8 Notes   7 Lens
+      6 Repair
+   7 Lens  8 Notes  9 Clock       6 Repair        5 Jazz
+
+ Everything  Add  More           Everything  Add  More
+```
+
+Both Spaces start empty or with an editable six-app preview. Tap to open, tap an empty seat to place, use Shape then two taps to swap or the same seat twice to edit. Long press or Everything → Actions exposes alternatives. Try moving Jazz, cancelling a missing document repair and finding Books after switching Spaces. Placements and handedness are local. Edits to the object itself, privacy, widgets and appearance are shared. A protected item must stay masked. A failed target keeps its place. No adaptive movement.
+
+- **Gemini** — Does the single sweep guide the thumb into the everyday row? Review the top seat and the jump into a collection, which currently uses a list. Would a curved collection improve retrieval enough to lose the familiar list?
+- **ChatGPT** — Are the two banks legible with the everyday trio above the lower pair? Review the mirrored layout and tell us whether swap needs an explicit preview before commit. Current behavior uses selection feedback and Undo.
+- **Both** — Compare with enlarged text, where both Spaces reflow into ordered rows. Mark hard reaches and check whether replacing Add with Undo is predictable. Optional lock uses a double-tap on the Space title, clock and date block outside Shape, or More → Screen lock → Lock screen now. Is that discoverable and easy to reach without accidental locks? Keep the independent recovery exits and visible tap alternatives. Glide, LENS, Periscope, per-Space widgets and behavioural suggestions are outside this candidate.
+
+Return one annotated launch and one failed-target flow per Space, including cancellation, focus restoration, what stays fixed and one observable acceptance check. Use synthetic objects only. Rank fixes by impact on one-handed daily use.
 
 ## Components
 
@@ -108,7 +129,7 @@ The `singleTask` callback expectation is a design reference. A callback alone do
 
 - A launcher is an app that declares itself Home. Being the only user removes store rules, not Android's permission checks.
 - SystemUI, not the launcher, owns the status bar, notification shade, quick settings, navigation bar and lock screen.
-- Badges need notification access. Locking the screen from the launcher needs accessibility or device admin access. App usage data needs usage access.
+- Badges need notification access. The separate lock app failed on this C12. REFLECT offers the reviewed, optional force-lock-only device admin with manual activation and deactivation. App usage data needs usage access.
 - Owning the recents screen needs root or your own ROM, plus Android's internal Quickstep interfaces, which change between versions.
 
 ## Performance (applies to every component)

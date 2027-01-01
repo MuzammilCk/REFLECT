@@ -23,3 +23,24 @@ lab/output/
 lab/private/
 *.npy
 *.npz
+
+# Local credentials, captures, databases and transfer copies
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.tsv
+*.jsonl
+*.parquet
+*.trace
+*.perfetto-trace
+*.hprof
+*.aab
