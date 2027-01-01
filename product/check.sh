@@ -21,6 +21,14 @@ if grep -q 'uses-permission' <<<"$permissions"; then
     echo "Unexpected permission" >&2
     exit 1
 fi
+# Check the compiled receiver and policy in the actual APK.
+manifest=$("$buildTools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
+grep -q 'com.reflect.home.LockAdmin' <<<"$manifest"
+grep -q 'android.permission.BIND_DEVICE_ADMIN' <<<"$manifest"
+grep -q 'android.app.device_admin' <<<"$manifest"
+policy=$("$buildTools/aapt2" dump xmltree "$apk" --file res/xml/lock_policy.xml)
+[[ $(awk '$1=="E:" { print $2 }' <<<"$policy") = $'device-admin\nuses-policies\nforce-lock' ]]
+echo 'PASS · compiled lock-only device policy'
 sha256sum "$apk"
 fixture=product/launcher/build/outputs/apk/androidTest/debug/launcher-debug-androidTest.apk
 "$buildTools/apksigner" verify "$fixture"

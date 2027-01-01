@@ -54,6 +54,7 @@ class HomeActivity : Activity() {
     private var listening = false
     private val icons = LruCache<String,Drawable.ConstantState>(48)
 
+    internal var clockTaps:LockTap? = null
     internal var homeLayers: HomeLayers? = null
     private var resourcesByApp:Map<String,AppResource> = emptyMap()
 
@@ -99,6 +100,7 @@ class HomeActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus:Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) clockTaps?.cancel()
         if (!hasFocus && foreground && panel?.isShowing != true) {
             if (authenticated || opening || selected != null) {
                 interrupt()

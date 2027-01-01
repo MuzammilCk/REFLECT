@@ -170,7 +170,41 @@ private fun resumeAndRepair() {
     println("PASS · warm Home eligibility, locked profile, private seat and contact action repair")
 }
 
+private fun lockTaps() {
+    val taps = LockTap(12,300)
+    fun first() {
+        taps.cancel()
+        taps.down(0,10f,10f)
+        check(!taps.up(70,10f,10f))
+    }
+    first()
+    taps.down(170,11f,11f)
+    check(taps.up(220,10f,11f))
+    check(!taps.up(230,10f,11f))
+    for (delay in listOf(71L,400L)) {
+        first()
+        taps.down(delay,10f,10f)
+        check(!taps.up(delay+45,10f,10f))
+    }
+    first()
+    taps.down(150,10f,10f)
+    taps.cancel()
+    check(!taps.up(200,10f,10f))
+    first()
+    taps.down(150,10f,10f)
+    taps.move(10f,99f)
+    check(!taps.up(200,10f,10f))
+    first()
+    taps.down(150,10f,10f)
+    check(!taps.up(480,10f,10f))
+    first()
+    taps.down(150,50f,10f)
+    check(!taps.up(200,50f,10f))
+    println("PASS · clock double tap, cancellation, movement, timing and duplicate suppression")
+}
+
 fun main() {
+    lockTaps()
     resumeAndRepair()
     appResources()
     check(canShowContent(false,false,false,true,true))

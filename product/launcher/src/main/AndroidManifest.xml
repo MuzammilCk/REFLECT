@@ -9,6 +9,13 @@
     <application android:label="REFLECT" android:theme="@style/Reflect"
         android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/extraction" android:icon="@drawable/arc">
+        <receiver android:name=".LockAdmin" android:label="REFLECT screen lock"
+            android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/lock_policy" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
         <activity android:name=".HomeActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
             android:enableOnBackInvokedCallback="false">

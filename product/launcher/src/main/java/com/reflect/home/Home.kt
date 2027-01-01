@@ -88,6 +88,7 @@ fun HomeActivity.render() {
         root.addView(row().apply {
             setPadding(dp(18),dp(8),dp(16),dp(2))
             grow(stack().apply {
+                if (!shape) clockLock(this)
                 addView(text("REFLECT    /    ${space.name}",12,p.accent,true).apply { letterSpacing = .09f })
                 addView(TextClock(this@render).apply {
                     format12Hour = "h:mm"
@@ -284,6 +285,7 @@ fun HomeActivity.more() {
         }
         option("Hidden and private items") { manage() }
         if (authenticated) option("Lock private items") { authenticated=false; reload(); go(Page.HOME) }
+        option("Screen lock") { screenLockOptions() }
         option("Refresh apps") { reload(refreshResources = true) }
         option("Change default Home") { stock() }
         option("System settings") { external(Intent(Settings.ACTION_SETTINGS)) }
