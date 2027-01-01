@@ -7,15 +7,7 @@ import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
-internal class HomeLayers(
-    val home: View, private val recovery: View, val revision: Revision, val profiles: Set<Long>
-) {
-    val waiting get() = home.visibility != View.VISIBLE
-    fun showHome(ready:Boolean) {
-        home.visibility = if (ready) View.VISIBLE else View.INVISIBLE
-        recovery.visibility = if (ready) View.INVISIBLE else View.VISIBLE
-    }
-}
+internal class HomeLayers(val home: View, val revision: Revision, val profiles: Set<Long>)
 
 fun HomeActivity.render() {
     if (!foreground || isDestroyed) return
@@ -41,8 +33,8 @@ fun HomeActivity.render() {
             addView(v)
         } else v,LinearLayout.LayoutParams(-1,0,1f))
     }
-    fun bar(vararg views:View, parent:LinearLayout = root) {
-        parent.addView(row().apply {
+    fun bar(vararg views:View) {
+        root.addView(row().apply {
             setPadding(dp(10),dp(6),dp(10),dp(8))
             views.forEachIndexed { i,v ->
                 addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { if (i>0) marginStart=dp(6) })
@@ -53,25 +45,42 @@ fun HomeActivity.render() {
         // Recovery is available even if a provider or SQLite operation is stalled.
         setOnClickListener { if (this@render.foreground) { interrupt(); action() } }
     }
-    fun recovery(parent:LinearLayout = root) = bar(
-        escape("Home settings") { stock() },
-        escape("Settings") { external(Intent(Settings.ACTION_SETTINGS)) }, parent=parent
-    )
-    val ready = canShowContent(busy,slow,failed,revision != null,inventory != null)
+    // No Settings action under a normal navigation target, even for a failed
+    // load. More explicitly reveals the exits above the fixed navigation row.
+    fun recovery(box:LinearLayout) {
+        val exits = stack().apply {
+            visibility = View.GONE
+            addView(escape("Home settings") { stock() })
+            addView(escape("System settings") { external(Intent(Settings.ACTION_SETTINGS)) })
+        }
+        box.addView(exits)
+        bar(chip("Everything") {}.apply { isEnabled = false },
+            chip("Add") {}.apply { isEnabled = false },
+            chip("More") {}.apply {
+                contentDescription = "More · recovery options"
+                setOnClickListener {
+                    exits.visibility = View.VISIBLE
+                    exits.post { exits.requestRectangleOnScreen(android.graphics.Rect(0,0,exits.width,exits.height),true) }
+                }
+            })
+    }
+    val ready = canShowContent(busy,slow,failed,revision != null,inventory != null,
+        page == Page.HOME && revision?.home?.active != null && !authenticated)
     listen(ready && page == Page.WIDGETS)
     if (!ready) {
-        middle(stack(24).apply {
+        val box = stack(24).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(text("R E F L E C T",14,p.accent,true))
-            addView(text(if (failed) "Storage unavailable" else "Opening Home…",27))
+            addView(text(if (failed) "Storage unavailable" else if (slow) "Taking longer than usual" else "STROKE",27))
             if (failed) addView(text("Your layout has not been reset. Retry or change your Home app below."))
             if (opening) addView(escape("Cancel opening") { go(Page.HOME) })
             else if (!busy) addView(chip("Retry") { if (failed || revision == null) readBook() else reload() })
-            else addView(text("Waiting for storage…"))
-        })
-        recovery()
+            else addView(text("More for recovery options"))
+        }
+        middle(box)
+        recovery(box)
     } else if (book.active == null && page == Page.HOME) {
-        middle(stack(24).apply {
+        val box = stack(24).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(text("R E F L E C T     /     A R C",14,p.accent,true))
             addView(text("Set up STROKE",31,p.ink,true))
@@ -79,8 +88,9 @@ fun HomeActivity.render() {
             addView(chip("Preview starter apps",true) { previewStarter() })
             addView(chip("Start empty") { save(book.startStroke()) })
             addView(chip("Browse everything") { go(Page.ALL) })
-        })
-        recovery()
+        }
+        middle(box)
+        recovery(box)
     } else if (page == Page.HOME) {
         root.addView(row().apply {
             setPadding(dp(18),dp(8),dp(16),dp(2))
@@ -109,6 +119,13 @@ fun HomeActivity.render() {
         // Reserve both hints so selection never moves the targets under a finger.
         root.addView(FrameLayout(this).apply {
             setPadding(dp(16),0,dp(16),dp(4))
+            val previous = undo
+            addView(chip("Undo last edit") {
+                if (previous != null && undo === previous) save(previous)
+            }.apply {
+                visibility = if (previous != null && !shape) View.VISIBLE else View.INVISIBLE
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
             listOf("Select a seat to move or edit","Tap another to move, same to edit").forEachIndexed { i,label ->
                 addView(text(label,14,p.accent).apply {
                     visibility = if (shape && (i == 0) == (selected == null)) View.VISIBLE else View.INVISIBLE
@@ -121,7 +138,7 @@ fun HomeActivity.render() {
         }
         middle(homeField())
         bar(chip("Everything",true) { go(Page.ALL) },
-            chip(if (undo != null) "Undo" else "Add") { undo?.let { save(it) } ?: capture() },
+            chip("Add") { capture() },
             chip("More") { more() })
     } else {
         root.addView(row().apply {
@@ -150,17 +167,9 @@ fun HomeActivity.render() {
         }
     }
     if (ready && page == Page.HOME && book.active != null && !authenticated && !shape && undo == null) {
-        val cover = stack().apply {
-            visibility = View.INVISIBLE
-            setBackgroundColor(p.paper)
-            setOnApplyWindowInsetsListener(insetsListener)
-            addView(text("Opening Home…",18,p.muted).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(-1,0,1f))
-            recovery(this)
-        }
-        homeLayers = HomeLayers(root,cover,requireNotNull(revision),requireNotNull(inventory).unlocked)
-        setContentView(FrameLayout(this).apply { addView(root); addView(cover) })
-    } else setContentView(root)
+        inventory?.let { homeLayers = HomeLayers(root,requireNotNull(revision),it.unlocked) }
+    }
+    setContentView(root)
     findViewById<View>(android.R.id.content).visibility = View.VISIBLE
     root.requestApplyInsets()
     if (ready) restoreSeatFocus(root)
@@ -177,7 +186,9 @@ internal fun HomeActivity.restoreSeatFocus(root:View) {
     }
 }
 
-fun HomeActivity.exposure(item:Item) = book.exposure(item, inventory?.unlocked.orEmpty(), authenticated)
+fun HomeActivity.exposure(item:Item) = book.exposure(item, inventory?.unlocked ?:
+    if (page == Page.HOME && item.refs.none { it.kind == Kind.SHORTCUT })
+        setOfNotNull(previewProfile) else emptySet(), authenticated)
 fun HomeActivity.available(ref:Ref?) = when(ref?.kind) {
     Kind.APP -> inventory?.apps.orEmpty().any { it.ref.key == ref.key }
     Kind.SHORTCUT -> inventory?.shortcuts.orEmpty().any { it.ref.key == ref.key }
@@ -192,10 +203,10 @@ private fun HomeActivity.homeField():View {
         if (item == null) Seat(i,"Add",null,null,null,true,selectedHere)
         else when (exposure(item)) {
             Exposure.PRIVATE -> Seat(i,"Private",null,null,"Private",false,false)
-            Exposure.LOCKED -> Seat(i,"Locked",null,null,null,false,false)
+            Exposure.LOCKED -> Seat(i,if (inventory == null) "Checking" else "Locked",null,null,null,false,false)
             Exposure.HIDDEN -> Seat(i,"Hidden",null,null,null,false,false)
             Exposure.VISIBLE -> Seat(i,item.label,item.kind,icon(item.primary),when {
-                !available(item.primary) -> "Repair"
+                inventory != null && !available(item.primary) -> "Repair"
                 item.kind == Kind.COLLECTION -> "Collection"
                 else -> null
             },false,selectedHere)
@@ -208,6 +219,8 @@ private fun HomeActivity.homeField():View {
             val from = selected
             focusTag = "seat-$index"
             when {
+                inventory == null && (shape || item == null || exposure(item) != Exposure.VISIBLE ||
+                    item.kind != Kind.APP) -> message("Checking apps. Try again shortly.")
                 item != null && exposure(item) != Exposure.VISIBLE -> concealed(item,index)
                 shape && from != null && from != index -> {
                     val source = items[from]
@@ -222,10 +235,10 @@ private fun HomeActivity.homeField():View {
             }
         }
     },{ index ->
-        if (token == pageSerial && readyForInput()) items[index]?.let { details(it,index) }
+        if (token == pageSerial && inventory != null && readyForInput()) items[index]?.let { details(it,index) }
     })
     seats.forEach { seat ->
-        if (seat.icon == null && seat.kind in setOf(Kind.APP,Kind.SHORTCUT)) {
+        if (inventory != null && seat.icon == null && seat.kind in setOf(Kind.APP,Kind.SHORTCUT)) {
             items[seat.index]?.primary?.let { ref ->
                 loadIcon(ref) { applySeatIcon(field,seat.index,it) }
             }

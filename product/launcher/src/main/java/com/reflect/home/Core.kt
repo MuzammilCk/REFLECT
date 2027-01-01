@@ -157,12 +157,26 @@ fun Item.matches(query: String) = label.contains(query.trim(), ignoreCase = true
     alias.contains(query.trim(), ignoreCase = true)
 
 // Recovery must remain reachable if Back changes the epoch during a slow write.
-fun canShowContent(busy:Boolean, slow:Boolean, failed:Boolean, stored:Boolean, scanned:Boolean) =
-    !busy && !slow && !failed && stored && scanned
+fun canShowContent(busy:Boolean, slow:Boolean, failed:Boolean, stored:Boolean, scanned:Boolean,
+                   committedHome:Boolean = false) =
+    !busy && !slow && !failed && stored && (scanned || committedHome)
+
+// A saved label may be shown before discovery only inside this user's unlocked
+// profile. Never carry a work profile, dynamic shortcut or authenticated tree.
+internal fun Book.canPreviewHome(previous:Set<Long>, local:Long?):Boolean =
+    active == Space.STROKE && local != null && previous == setOf(local) &&
+        layout.seats.none { id -> items[id]?.refs?.any { it.kind == Kind.SHORTCUT } == true }
+
+internal fun keyboardTarget(rows:List<Item>, query:String, shown:Item?, firstVisible:Int,
+                            composing:Boolean, moving:Boolean):Item? {
+    val first = rows.firstOrNull() ?: return null
+    return first.takeIf { query.isNotBlank() && it.matches(query) && it === shown &&
+        firstVisible == 0 && !composing && !moving }
+}
 
 // The same committed book fixes all seat labels, actions and protection rules.
-// Only an ordinary locked Home can be carried across a pause. A fresh scan must
-// confirm profile state and every visible app's artwork before exposing it again.
+// After discovery keep the preview only if the profile set and every visible
+// app's artwork still match. Otherwise replace it with the current projection.
 internal fun Book.sameHomeTargets(
     previousProfiles:Set<Long>, profiles:Set<Long>, unchangedIcon:(Ref)->Boolean
 ):Boolean {

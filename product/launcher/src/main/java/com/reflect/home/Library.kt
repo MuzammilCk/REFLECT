@@ -3,6 +3,8 @@ package com.reflect.home
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.*
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 import java.text.Collator
 
@@ -20,14 +22,37 @@ fun HomeActivity.everything():List<Item> {
     return items.filter { exposure(it)==Exposure.VISIBLE }.sortedWith { a,b -> order.compare(a.label,b.label) }
 }
 
+private class LibraryRow(val holder:LinearLayout, val target:Button, val more:Button) {
+    var bound:Item? = null
+    var filter = ""
+}
+
 fun HomeActivity.library():View {
     val all = everything()
     val root = stack(12)
     val input = field("Search names and aliases",query,120)
+    input.imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     input.background = rounded(colors.surface,14)
     val list = ListView(this)
     val empty = text("Nothing found. Try another name.",16,colors.muted)
     val token = pageSerial
+    val scan = inventory
+    var moving = false
+    fun current() = token == pageSerial && page == Page.ALL && scan === inventory &&
+        readyForInput() && panel == null
+    fun createRow():LibraryRow {
+        val target = chip("") {}.apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            compoundDrawablePadding = dp(12)
+        }
+        val more = chip("•••") {}
+        val holder = row().apply {
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            grow(target)
+            addView(more)
+        }
+        return LibraryRow(holder,target,more).also { holder.tag = it }
+    }
     val adapter = object : BaseAdapter() {
         var rows = all.filter { it.matches(query) }
         override fun getCount() = rows.size
@@ -36,30 +61,31 @@ fun HomeActivity.library():View {
         override fun getView(position:Int,old:View?,parent:ViewGroup):View {
             val item = rows[position]
             val ref = item.primary
-            val target = chip(item.label) {
-                if (token == pageSerial) activate(item)
-            }.apply {
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setOnLongClickListener { details(item); true }
-                contentDescription = if (available(ref)) item.label else "${item.label}, repair"
-                if (!available(ref)) text = "${item.label} · Repair"
-                compoundDrawablePadding = dp(12)
-            }
+            val row = old?.tag as? LibraryRow ?: createRow()
+            val target = row.target
+            row.bound = item
+            row.filter = query
+            val usable = available(ref)
+            val first = position == 0 && query.isNotBlank()
+            val label = if (usable) item.label else "${item.label} · Repair"
+            target.text = if (first) "↵  $label" else label
+            target.contentDescription = if (first) "Enter for $label" else label
+            target.setCompoundDrawablesRelative(null,null,null,null)
+            row.more.contentDescription = "Actions for ${item.label}"
+            fun valid() = current() && row.filter == query && rows.getOrNull(position) === item &&
+                row.bound === item && row.holder.isAttachedToWindow
+            target.setOnClickListener { if (valid()) activate(item) }
+            target.setOnLongClickListener { if (valid()) details(item); true }
+            row.more.setOnClickListener { if (valid()) details(item) }
             fun applyIcon(icon:android.graphics.drawable.Drawable) {
+                if (row.bound !== item) return
                 icon.setBounds(0,0,dp(34),dp(34))
                 target.setCompoundDrawablesRelative(icon,null,null,null)
             }
             if (ref?.kind == Kind.APP || ref?.kind == Kind.SHORTCUT) {
-                icon(ref)?.let(::applyIcon) ?: loadIcon(ref) { if (target.isAttachedToWindow) applyIcon(it) }
+                icon(ref)?.let(::applyIcon) ?: loadIcon(ref,::applyIcon)
             }
-            val more = chip("•••") { if (token == pageSerial) details(item) }.apply {
-                contentDescription = "Actions for ${item.label}"
-            }
-            return row().apply {
-                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-                grow(target)
-                addView(more)
-            }
+            return row.holder
         }
     }
     list.adapter = adapter
@@ -88,8 +114,39 @@ fun HomeActivity.library():View {
     root.addView(empty)
     list.emptyView = empty
     root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+    fun indicated():Item? {
+        if (!current() || !input.hasFocus() || !hasWindowFocus() || input.text.toString() != query) return null
+        val view = list.getChildAt(0) ?: return null
+        val row = view.tag as? LibraryRow ?: return null
+        if (!view.isShown || view.top < 0 || row.filter != query) return null
+        return keyboardTarget(adapter.rows,query,row.bound,list.firstVisiblePosition,
+            BaseInputConnection.getComposingSpanStart(input.text) >= 0,moving)
+            ?.takeIf { exposure(it) == Exposure.VISIBLE }
+    }
+    // Require a complete, unmodified key press on the same indicated result.
+    var pressed:Item? = null
+    input.setOnKeyListener { _,code,event ->
+        if (code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_NUMPAD_ENTER) false
+        else {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                pressed = if (event.repeatCount == 0 && event.hasNoModifiers()) indicated() else null
+            } else {
+                val item = pressed
+                pressed = null
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && event.hasNoModifiers() &&
+                    item != null && item === indicated()) activate(item)
+            }
+            true
+        }
+    }
+    input.setOnEditorActionListener { _,action,event ->
+        if (event == null && action == EditorInfo.IME_ACTION_GO) indicated()?.let { activate(it) }
+        true
+    }
     input.addTextChangedListener(object:TextWatcher {
         override fun afterTextChanged(s:Editable) {
+            if (token != pageSerial || !foreground) return
+            pressed = null
             query = s.toString()
             adapter.rows = all.filter { it.matches(query) }
             adapter.notifyDataSetChanged()
@@ -103,7 +160,10 @@ fun HomeActivity.library():View {
         override fun onScroll(view:AbsListView,first:Int,count:Int,total:Int) {
             if (token==pageSerial && count>0) scroll = first
         }
-        override fun onScrollStateChanged(view:AbsListView,state:Int) {}
+        override fun onScrollStateChanged(view:AbsListView,state:Int) {
+            moving = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+            if (moving) pressed = null
+        }
     })
     return root
 }

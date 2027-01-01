@@ -29,6 +29,9 @@ class HomeActivity : Activity() {
     var revision: Revision? = null
     val book get() = requireNotNull(revision).home
     var inventory:Inventory? = null
+    private var localProfile:Long? = null
+    internal var previewProfile:Long? = null
+        private set
     var page = Page.HOME
     var collection:String? = null
     var shape = false
@@ -129,15 +132,21 @@ class HomeActivity : Activity() {
             if (foreground) {
                 interrupt()
                 dropResources()
+                previewProfile = null
+                localProfile = null
                 inventory = null
                 render()
                 reload()
             }
         }
+        previewProfile = localProfile?.takeUnless {
+            getSystemService(KeyguardManager::class.java).isDeviceLocked
+        }
         val layers = homeLayers
         if (layers != null && layers.revision === revision && !busy && !failed &&
-            !authenticated && page == Page.HOME && deferred == null && sharedLink == null) {
-            // Only the recovery layer is visible while the scan is in flight.
+            !authenticated && page == Page.HOME && deferred == null && sharedLink == null &&
+            book.canPreviewHome(layers.profiles, previewProfile)) {
+            // Previously committed, masked local Home. No cached execution authority.
             findViewById<View>(android.R.id.content).visibility = View.VISIBLE
         } else render()
         reload()
@@ -149,13 +158,12 @@ class HomeActivity : Activity() {
         scan++
         actions.stop()
         listen(false)
-        // Only artwork from unrestricted apps may cross a pause. Wait for a fresh
-        // inventory before exposing it, including after device or profile unlock.
+        // Keep only unrestricted artwork. A warm preview is limited to the local user.
         for (key in icons.snapshot().keys) if (key !in resourcesByApp) icons.remove(key)
         inventory = null
         // Remove sensitive views before another activity owns the foreground.
         window.decorView.findViewById<View>(android.R.id.content)?.visibility = View.INVISIBLE
-        homeLayers?.showHome(false)
+        previewProfile = null
         super.onPause()
     }
 
@@ -269,15 +277,18 @@ class HomeActivity : Activity() {
                     }
                 }
             } catch (_:Exception) { null }
+            val local = if (state?.home?.active != null) actions.localProfile() else null
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                localProfile = local
+                previewProfile = local?.takeIf { foreground &&
+                    !getSystemService(KeyguardManager::class.java).isDeviceLocked }
                 revision = state
                 failed = state == null
                 slow = false
                 busy = false
                 if (foreground) {
-                    // The first frame already contains both recovery exits.
-                    if (failed || inventory != null) render()
+                    if (failed || inventory != null || state?.home?.active != null) render()
                     reload()
                 }
             }
@@ -365,14 +376,15 @@ class HomeActivity : Activity() {
             for (key in icons.snapshot().keys) {
                 if (previous[key] == null || previous[key] !== resourcesByApp[key]) icons.remove(key)
             }
+            localProfile = fresh?.local
+            previewProfile = localProfile
             inventory = fresh ?: Inventory(emptyList(),emptyList(),"Apps unavailable · Retry", emptySet())
             val layers = homeLayers
-            if (layers != null && layers.waiting && layers.revision === current &&
+            if (layers != null && layers.revision === current &&
                 page == Page.HOME && !authenticated && !shape && !failed && undo == null &&
                 fresh != null && current.home.sameHomeTargets(layers.profiles,fresh.unlocked) { ref ->
                     icons.get(ref.key) != null && resourcesByApp[ref.key] != null
                 }) {
-                layers.showHome(true)
                 restoreSeatFocus(layers.home)
             } else render()
             val resume = deferred

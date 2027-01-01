@@ -219,7 +219,33 @@ private fun lockTaps() {
     println("PASS · clock double tap, cancellation, movement, timing and duplicate suppression")
 }
 
+private fun earlyHomeAndKeyboard() {
+    val item = Item("Example",listOf(Ref(Kind.APP,"test/.Main","test",7)),alias="Alias")
+    val book = Book().save(item).startStroke(Layout().put(1,item.id))
+    check(book.canPreviewHome(setOf(7L),7L))
+    check(!book.canPreviewHome(setOf(7L,8L),7L))
+    check(!book.canPreviewHome(setOf(7L),null))
+    check(!book.canPreviewHome(setOf(7L),8L))
+    check(!book.save(item.copy(refs=listOf(item.primary!!.copy(kind=Kind.SHORTCUT))))
+        .canPreviewHome(setOf(7L),7L))
+    check(book.protect(item,Boundary.PRIVATE,true).exposure(item,setOf(7L))==Exposure.PRIVATE)
+    check(book.exposure(item,emptySet())==Exposure.LOCKED)
+    check(canShowContent(false,false,false,true,false,true))
+    check(!canShowContent(false,false,false,false,false,true))
+    check(!canShowContent(true,false,false,true,false,true))
+    check(!canShowContent(false,true,false,true,false,true))
+    check(!canShowContent(false,false,true,true,false,true))
+    fun hit(q:String,shown:Item?=item,first:Int=0,ime:Boolean=false,moving:Boolean=false) =
+        keyboardTarget(listOf(item),q,shown,first,ime,moving)
+    check(hit("exa")===item && hit("ALIAS")===item)
+    check(hit(" ")==null && hit("zzz")==null && hit("ex",null)==null && hit("ex",item.copy())==null)
+    check(hit("ex",first=1)==null && hit("ex",ime=true)==null && hit("ex",moving=true)==null)
+    check(keyboardTarget(emptyList(),"ex",item,0,false,false)==null)
+    println("PASS · masked Home readiness, local profile and keyboard selection guards")
+}
+
 fun main() {
+    earlyHomeAndKeyboard()
     lockTaps()
     resumeAndRepair()
     appResources()

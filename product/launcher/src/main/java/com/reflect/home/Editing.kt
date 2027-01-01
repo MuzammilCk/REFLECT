@@ -81,14 +81,19 @@ fun HomeActivity.privacy(item:Item) {
 }
 
 fun HomeActivity.activate(item:Item,index:Int?=null,ref:Ref?=item.primary,confirmed:Boolean=false) {
-    if (!readyForInput() || inventory == null) return
+    if (!readyForInput()) return
+    // Only a committed local app seat may launch before discovery. Actions.launch
+    // re-resolves the profile and checks the exact component at dispatch.
+    if (inventory == null && (index == null || page != Page.HOME || ref?.kind != Kind.APP ||
+        ref.profile != previewProfile || book.layout.seats.getOrNull(index) != item.id ||
+        book.items[item.id] != item || item.primary != ref)) return
     if (exposure(item) != Exposure.VISIBLE) { concealed(item); return }
     if (ref == null) {
         if (item.kind == Kind.COLLECTION) go(Page.COLLECTION,item.id)
         return
     }
     if (item.refs.none { it == ref }) return
-    if (!available(ref)) { repair(item,index); return }
+    if (inventory != null && !available(ref)) { repair(item,index); return }
     if (Boundary.PAUSE in book.restrictions(ref) && !confirmed) {
         panel("Open ${item.label}?") {
             option("Continue",true) { activate(item,index,ref,true) }
@@ -115,8 +120,20 @@ fun HomeActivity.activate(item:Item,index:Int?=null,ref:Ref?=item.primary,confir
             repair(item,index,failure)
         } else window.decorView.postDelayed({ if (token == epoch) opening = false },600)
     }
-    if (ref.kind == Kind.DOCUMENT) worker({ actions.canReadDocument(ref) }) { dispatch(it == true) }
-    else dispatch(true)
+    when {
+        ref.kind == Kind.DOCUMENT -> worker({ actions.canReadDocument(ref) }) { dispatch(it == true) }
+        inventory == null -> worker({ actions.availableBeforeScan(ref) }) { valid ->
+            if (token == epoch) {
+                if (valid == true && (inventory == null || available(ref))) dispatch(true)
+                else {
+                    opening = false
+                    if (slow) { slow = false; render() }
+                    message("App unavailable. Refresh and try again.")
+                }
+            }
+        }
+        else -> dispatch(true)
+    }
 }
 
 private fun HomeActivity.repair(item:Item,index:Int?,reason:String="This target is unavailable.") {

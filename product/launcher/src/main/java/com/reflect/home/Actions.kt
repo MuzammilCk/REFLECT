@@ -30,7 +30,8 @@ data class Inventory(
     val apps: List<Entry>,
     val shortcuts: List<Entry>,
     val warning: String?,
-    val unlocked: Set<Long>
+    val unlocked: Set<Long>,
+    val local: Long? = null
 )
 
 // Android can revoke access at any point, including between lookup and dispatch.
@@ -118,6 +119,22 @@ class Actions(private val activity: Activity) {
         return user.takeIf { users.getSerialNumberForUser(it) == serial && available(it) }
     }
 
+    // Worker only. Resolve just this user's identity without enumerating apps.
+    internal fun localProfile(): Long? = attempt {
+        val user = Process.myUserHandle()
+        users?.getSerialNumberForUser(user)?.takeIf { resolve(it) == user }
+    }
+
+    internal fun availableBeforeScan(ref:Ref):Boolean {
+        val user = resolve(ref.profile) ?: return false
+        if (user != Process.myUserHandle() || ref.kind != Kind.APP) return false
+        val component = ref.component() ?: return false
+        return launcher?.getActivityList(ref.provider,user)?.any {
+            it.user == user && it.componentName == component &&
+                it.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED == 0
+        } == true
+    }
+
     private fun published(user: UserHandle, provider: String? = null, id: String? = null): List<ShortcutInfo> {
         val query = ShortcutQuery().setQueryFlags(
             ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_MANIFEST or ShortcutQuery.FLAG_MATCH_PINNED
@@ -138,6 +155,7 @@ class Actions(private val activity: Activity) {
         val apps = mutableListOf<Entry>()
         val shortcuts = mutableListOf<Entry>()
         val unlocked = mutableSetOf<Long>()
+        var local: Long? = null
         val warnings = linkedSetOf<String>()
         val handles = attempt { launcher?.profiles }.orEmpty()
         if (handles.isEmpty()) warnings += "Couldn’t load apps. Try refreshing."
@@ -150,6 +168,7 @@ class Actions(private val activity: Activity) {
                 continue
             }
             unlocked += serial
+            if (user == Process.myUserHandle()) local = serial
             val suffix = if (user == Process.myUserHandle()) "" else " · Profile $serial"
             val entries = attempt { launcher?.getActivityList(null, user) }
             if (entries == null) warnings += "Some apps couldn’t be checked. Refresh to retry."
@@ -189,7 +208,7 @@ class Actions(private val activity: Activity) {
                     }
                 }.sortedWith { a, b -> order.compare(a.label, b.label) }
         }
-        return Inventory(sorted(apps), sorted(shortcuts), warnings.joinToString(" ").ifBlank { null }, unlocked)
+        return Inventory(sorted(apps), sorted(shortcuts), warnings.joinToString(" ").ifBlank { null }, unlocked, local)
     }
 
     // 'saved' is the complete committed pin set (including hidden objects), never a filtered view.
