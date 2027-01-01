@@ -101,7 +101,7 @@ The `singleTask` callback expectation is a design reference. A callback alone do
 
 - A launcher is an app that declares itself Home. Being the only user removes store rules, not Android's permission checks.
 - SystemUI, not the launcher, owns the status bar, notification shade, quick settings, navigation bar and lock screen.
-- Badges need notification access. The separate lock app failed on this C12. REFLECT offers the reviewed, optional force-lock-only device admin with manual activation and deactivation. App usage data needs usage access.
+- Badges need notification access. The separate lock app failed on this C12. The [privacy candidate](build005/PLAN.md#validation-lab-handoff--privacy-and-locking) offers opt-in clock locking via the system accessibility action. Fingerprint behavior awaits C12 evidence. Device admin requires a strong credential and remains an explicit alternative. App usage data needs usage access.
 - Owning the recents screen needs root or your own ROM, plus Android's internal Quickstep interfaces, which change between versions.
 
 ## Performance (applies to every component)

@@ -2,6 +2,8 @@
 
 ## Active work · sole authorization record
 
+**1 January 2027 · Daily-driver privacy candidate built locally.** Founder authorized corrections against `efce253`, local builds and independent verification. [Validation Lab handoff](build005/PLAN.md#validation-lab-handoff--privacy-and-locking) governs the next checks. Founder approved implementation only of an optional accessibility lock service without events, content, screenshots, gestures or key filtering. Keep admin as an explicit alternative. No service activation, new grants or biometric permission approved. Validation Lab owns installation, ADB and physical evidence under separate supervision. No Stage 2, destructive migration, release, push or study activity.
+
 **1 January 2027 · Supervised C12 validation closed.** The founder accepted local [Stage 1](build005/PLAN.md#2-stage-1--current-retirement) and authorized the six usability corrections, independent verification, private checkpoint, in-place migration and supervised validation. [Installed STROKE-only candidate](#post-stage-1-usability--1-january-2027) `be5c1f9` retains inactive CURRENT. Stock Home restored, product stopped, admin off. No ongoing daily use, further device session, Stage 2, destructive action, grant, release or push authorized.
 
 Daily-driver acceptance stays **HOLD** pending [open evidence](build005/PLAN.md#7-evidence-limitations-and-decisions). The [register amendment](design/03_Design_Decision_Register_v4.md) and [design brief](context.md#build-005-engineering-brief-for-the-design-team) preserve the approved roadmap.
@@ -9,6 +11,15 @@ Daily-driver acceptance stays **HOLD** pending [open evidence](build005/PLAN.md#
 **Build 004 complete. Experiment 001 READY, NOT STARTED.** No dates approved. Only separate explicit owner approval naming a future Asia/Kolkata midnight permits supervised setup and the verified private checkpoint under [spec §7.3](spec.md#73-collection-and-recovery-protocol). All Build 005 activity is development only. Before setup ensure product and test packages are absent from the study environment with owner-approved cleanup. Reconcile the catalogue. Apply §7.3 to exclude pre-cut and straddling targets, start with empty history and ignore every prior event originally before S, including later imports. No automatic start, trial or personal-data scoring.
 
 Build 005 aims to deliver the first complete personal daily driver with early explicit preference control. The [provisional Experiment 002 gate](context.md#after-build-005--provisional-experiment-002) evaluates live benefit before expanding into exploratory stages 4–7. No later study, sensor or intelligence mechanism is authorized.
+
+## Daily-driver privacy candidate
+
+- Lead Codex implemented `5c80782` and refined ordinary menu capture in `e9612b0`. Validation Lab owns focused physical checks. No install, ADB, grant or device evidence this round. Last verified installation remains `be5c1f9`.
+- **Use only** `~/.cache/reflect-build005/e9612b0/REFLECT-005-validation.apk` (debug `com.reflect.home` 5/005, 3,121,285 bytes). SHA-256 `b93b003112e41cb1179f67d494bfc8b78451c2010a59537ecbe66edc33bc154d`. Byte-checked archive. Separate runner unchanged, keep off the populated C12.
+- Shared app privacy now survives removal of a sibling component rule. Legacy missing provider markers are covered at read time. Authenticated management distinguishes inherited and direct rules and permits forgetting abandoned rules. Duplicate targets share policy. Non-app restrictions remain target-specific. Locked profiles require profile recovery. No encryption, codec, store, legacy configuration, dependency or study changes.
+- Existing system credential challenge now checks readiness, rejects duplicate and stale results and consumes success once on a focused unlocked return. Ordinary masked pages and static navigation menus permit screenshots. Protected views stay in separate secure windows. Clock double-tap and Lock screen now use the optional system accessibility action only. Admin locking remains an explicit credential-only button. No empty-space gesture or silent fallback. Fingerprint unlock, prompt behavior, OEM pixels and focus transitions await Lab.
+- Offline `product/check.sh` passed both APK builds, signatures, 14 host groups including 24 v1 cases, and both compiled policy checks. Lint 0 errors, 6 warnings. No requested permissions. Service is system-bound and opt-in, with no event subscriptions, flags or requested accessibility capabilities.
+- Independent read-only `privacy_review` checked both candidates, compiled manifest, metadata, service behavior, signer continuity from `be5c1f9`, exact APK hashes and recovery plan. Rechecked menu exceptions and widget rules and reran all 14 compiled groups on the final candidate. GO for Validation Lab handoff only. No blocking finding. Unavailable profiles remain masked.
 
 ## Post-Stage-1 usability · 1 January 2027
 
