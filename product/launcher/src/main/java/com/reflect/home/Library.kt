@@ -118,7 +118,7 @@ fun HomeActivity.library():View {
         if (!current() || !input.hasFocus() || !hasWindowFocus() || input.text.toString() != query) return null
         val view = list.getChildAt(0) ?: return null
         val row = view.tag as? LibraryRow ?: return null
-        if (!view.isShown || view.top < 0 || row.filter != query) return null
+        if (!view.isShown || view.top < 0 || view.bottom > list.height || row.filter != query) return null
         return keyboardTarget(adapter.rows,query,row.bound,list.firstVisiblePosition,
             BaseInputConnection.getComposingSpanStart(input.text) >= 0,moving)
             ?.takeIf { exposure(it) == Exposure.VISIBLE }

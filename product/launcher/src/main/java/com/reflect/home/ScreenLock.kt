@@ -46,10 +46,13 @@ internal fun HomeActivity.screenLockOptions() {
 }
 
 private fun HomeActivity.requestScreenLock() {
-    if (!readyForInput() || inventory == null) return
+    if (!readyForInput() || revision == null || failed) return
     try {
-        val manager = policy ?: return
-        if (!manager.isAdminActive(admin) || !credentialReady()) return
+        val manager = policy
+        if (manager == null || !manager.isAdminActive(admin) || !credentialReady()) {
+            message("Lock unavailable. Check Screen lock in More.")
+            return
+        }
         interrupt()
         // Drop any authenticated view before asking Android to lock the device.
         go(Page.HOME)

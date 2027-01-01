@@ -35,7 +35,12 @@ fun HomeActivity.capture(dest:Destination=Destination()) {
 private fun HomeActivity.chooseEntry(dest:Destination,shortcut:Boolean) {
     val entries = if (shortcut) inventory?.shortcuts else inventory?.apps
     panel(if (shortcut) "Published shortcuts" else "Installed apps") {
-        val eligible = entries.orEmpty().filter { exposure(itemFor(it)) == Exposure.VISIBLE }
+        if (entries == null) {
+            note("Checking apps. Try again in a moment.")
+            option("Check again") { chooseEntry(dest,shortcut) }
+            return@panel
+        }
+        val eligible = entries.filter { exposure(itemFor(it)) == Exposure.VISIBLE }
         if (eligible.isEmpty()) note(if (shortcut) "No shortcuts available. Check default Home access." else "No apps available.")
         eligible.forEach { entry ->
             option(entry.label) {
