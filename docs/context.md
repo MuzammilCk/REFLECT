@@ -15,7 +15,7 @@ Design first for Muzammil and the 3 GB Realme C12. The launcher is the interface
 
 ### Parallel development after Build 004
 
-The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. The founder authorized native implementation alongside refinement of typography, colours and motion. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
+The roadmap shows which decisions depend on evidence. Synthetic Lab work, Android feasibility and product design proceed in parallel. The independent design team develops philosophy, navigation, gestures, intelligence presentation, visual identity and implementation-ready UX. The initial native candidate is available for review. Follow the current scope in STATE. Changes that affect touch targets, navigation, timing or choice stability need interaction review.
 
 Build 004 remains the observational instrument. Lab can exercise the six frozen models and paired comparisons on generated histories before collection. The scientific verdict informs whether and where to try behavioural adaptation. Neither a contextual win nor completion of collection is a prerequisite for designing a fast, dependable launcher.
 
@@ -23,7 +23,7 @@ Build 004 remains the observational instrument. Lab can exercise the six frozen 
 
 1. **Scientific instrumentation, Builds 001–004 · complete.** The accepted neutral alphabetical Home is frozen for observation.
 2. **Behavioural discovery.** Experiment 001 and REFLECT Lab evaluate the frozen alternatives on 14 valid days after separate start approval. Synthetic engineering proceeds now.
-3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. The founder selected modular ARC Spaces. The native candidate includes optional screen locking. Final layouts, additional gestures and any adaptive presentation remain open.
+3. **Build 005 · first complete personal daily driver.** Would the owner prefer it if development ended here? Fast, reliable access, muscle memory, recovery, personal aesthetics and lightweight intentional intelligence matter even without prediction. Explicit preferences take priority over learned likelihood. The founder selected STROKE as the sole spatial foundation. The native candidate includes optional screen locking. Final layouts, additional gestures and any adaptive presentation remain open.
 
 **After Experiment 001**, use the simplest supported winner if an approved interaction benefits from prediction. A simple baseline winning is a useful result. If context adds little, investigate why before seeking more signals. If the comparison is inconclusive, prioritize deterministic access and control and examine sparsity and variance. None of these outcomes prevents a complete daily driver.
 
@@ -42,52 +42,24 @@ These depend on lived needs and evidence after the daily-driver evaluation. No b
 
 Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
 
-### ARC Spaces · founder direction of 31 December 2026
+### ARC · founder direction of 1 January 2027
 
-One installed REFLECT product launcher. ARC is its signature interaction, open, asymmetric and oriented to the thumb. Curvature should serve reach and spatial memory. Avoid a centred radial wheel or compulsory rings. The founder owns placement. Intelligence never moves objects.
+One personal launcher, one spatial foundation. ARC is open, asymmetric and thumb-oriented. STROKE should let the owner shape the experience without editing code, from a familiar sweep to multiple independently scrollable paths traced against a personal wallpaper. Keep a fast, usable default even with no customization, extra grants or prediction.
 
-- **Shared Core** handles discovery, durable objects and their actions, collection membership, explicit preferences, privacy and Android services. People, apps, documents, places and media are peers. Everyday use works with Usage access and intelligence off. Productivity and continuity remain optional.
-- **STROKE** explores one curved sweep and a fixed everyday row. **CURRENT** explores two-dimensional Outer and Near Banks with editable seats. Each owns its Home arrangement, geometry, hand profiles and interactions. Switching is manual and restores the destination layout. Neither Space has production acceptance or default status.
-- **Appearance** is independent of Space. Explore either Space in either palette. Future Spaces can follow the same boundaries. DRIFT and FLOW remain archived.
+The [register amendment](design/03_Design_Decision_Register_v4.md) supersedes the dual-Space decision. CURRENT survives in historical references and recoverable inactive data only in the intended product. The reviewed APK still offers both. The earlier design handoff is preserved at `5bc8828:docs/context.md`.
 
-ChatGPT leads CURRENT and Gemini leads STROKE. Claude is an optional reviewer. The [Build 005 plan](build005/PLAN.md) reconciles the handoff and evidence limits. DC-004B supplies experimental references. Exact geometry, navigation, gesture thresholds and native widget residence still require decisions.
+Core owns identity, actions, privacy and recovery for apps, people, media, places, documents and collections. Shapes describe geometry. Looks describe appearance. Bindings select actions. A profile combines explicit choices. Changing a Look never reorders objects. Applying a composition that changes placement requires a visible comparison, confirmation and a way back. Keep original Paper and Night available exactly. No automatic rearrangement or behaviour collection.
 
 ### Build 005 engineering brief for the design team
 
-Design for the C12 first. Its 720 × 1600 screen at density 320 gives roughly 360 × 800 dp **before** system insets. Keep system edge gestures clear. At 60 Hz a frame is about 16.7 ms. App lookup, storage, icon decoding and any model work belong off the UI thread. The physical power button is broken. Keep a reachable recovery route, support the proven wake path and never depend on a new locking permission for basic access.
+ChatGPT and Gemini can explore independently. Claude is optional. Use fictional objects and local synthetic images. The founder decides the experience. See the [native audit and roadmap](build005/PLAN.md) for all approved objectives and evidence limits.
 
-| Collector baseline | Product engineering direction | Interaction review |
-|---|---|---|
-| HomeActivity wires ProbeLog, CollectorCoordinator and LauncherScreen. Home callbacks can repeat within one visit. | Retain one Home activity and a simple state holder in the separate product. Keep entry, focus, pause, lock and recreation distinct. | What survives Home again, Back, unlock, rotation, Recents, keyboard dismissal and a failed launch? |
-| LauncherScreen loads LauncherApps asynchronously and rejects stale callbacks. CatalogueTracker separately records research history. | Derive one current snapshot from LauncherApps with package, component and profile serial. Preserve duplicate labels and unavailable profiles. Keep collection and historical storage out of product runtime. | Which path always reaches every launchable app? How should duplicates, profile loss and empty/loading states behave? |
-| AppLaunch calls startMainActivity with component and current user, then records a request outcome. | Reuse launch handling and failure classification without the research writer. Resolve a current user from stable identity and invalidate obsolete targets. Never claim rendering from a successful request. | Specify rapid taps, retry, feedback, and how removal or replacement affects an active interaction. |
-| Current list eagerly binds text buttons. The device has 3 GB RAM and showed cold-start costs. | Benchmark only the approved product surface. If icons are required, load visible items with bounded caching and invalidate changed entries. | What must be usable first? Provide the smallest and largest layouts, text scaling, motion limits and one-handed reach expectations. |
-| The collector has no adaptive UI or goal representation. | Keep explicit preferences separate from prediction. Start with a deterministic local override rule and a working manual path. No online training or shared behavioural store. | What can be fixed, suppressed, restored or overridden? When may suggestions change? What happens without evidence or after a conflict? |
+- **Starting point.** The native STROKE has six sweep seats and three everyday seats. Tap to launch, tap an empty seat to place, use Shape then two taps to swap or the same occupied seat twice to edit. Everything offers search and Actions. A missing target retains its seat for repair. A protected seat stays neutral. Today Shape edits placements. Distinguish it from reusable curve designs. Widgets live on a separate page with a text picker.
+- **Constraints.** C12, Android 11, 3 GB, 360 × 800 dp before insets, 60 Hz. Protect gesture edges, both hands, ordered large-text fallback, Malayalam, visible tap alternatives, and the two Settings exits. The power button is broken. Preserve the optional clock double-tap and visible screen-lock action without making activation a prerequisite. Avoid expensive redraws while adjusting a control.
+- **First design input.** Show one reversible change from Night to a personal wallpaper with a manually locked accent. Include live preview, Apply, Cancel, undo, unreadable text and a missing image. Show the same nine objects before and after. Compare one interactive widget on Home with the existing page, including resize, denial and a lost provider. Identify what the owner meant by text-only using a fictional provider.
+- **Parallel exploration.** Trace an ARC against a crop, smooth and refine it, then change the crop. Show explicit realignment versus keeping existing geometry, independent scrolling, conflict with a widget or system gesture and an accessible fallback. Explore discoverable Held Widgets, temporary Ghost Positions, binding conflicts and a safe command vocabulary as those decisions approach.
 
-#### Native review handoff · ChatGPT and Gemini
-
-Review the actual tap-first product on a 360 × 800 dp gesture phone with 3 GB RAM and a broken power button. Use these invented seat diagrams for discussion. They approximate the right-hand arrangements.
-
-```text
-Gemini · STROKE                 ChatGPT · CURRENT
-                 1 Trail          2 Maps         1 Trail
-              2 Maps
-           3 Books                  4 Private     3 Books
-         4 Private
-       5 Jazz                    9 Clock    8 Notes   7 Lens
-      6 Repair
-   7 Lens  8 Notes  9 Clock       6 Repair        5 Jazz
-
- Everything  Add  More           Everything  Add  More
-```
-
-Both Spaces start empty or with an editable six-app preview. Tap to open, tap an empty seat to place, use Shape then two taps to swap or the same seat twice to edit. Long press or Everything → Actions exposes alternatives. Try moving Jazz, cancelling a missing document repair and finding Books after switching Spaces. Placements and handedness are local. Edits to the object itself, privacy, widgets and appearance are shared. A protected item must stay masked. A failed target keeps its place. No adaptive movement.
-
-- **Gemini** — Does the single sweep guide the thumb into the everyday row? Review the top seat and the jump into a collection, which currently uses a list. Would a curved collection improve retrieval enough to lose the familiar list?
-- **ChatGPT** — Are the two banks legible with the everyday trio above the lower pair? Review the mirrored layout and tell us whether swap needs an explicit preview before commit. Current behavior uses selection feedback and Undo.
-- **Both** — Compare with enlarged text, where both Spaces reflow into ordered rows. Mark hard reaches and check whether replacing Add with Undo is predictable. Optional lock uses a double-tap on the Space title, clock and date block outside Shape, or More → Screen lock → Lock screen now. Is that discoverable and easy to reach without accidental locks? Keep the independent recovery exits and visible tap alternatives. Glide, LENS, Periscope, per-Space widgets and behavioural suggestions are outside this candidate.
-
-Return one annotated launch and one failed-target flow per Space, including cancellation, focus restoration, what stays fixed and one observable acceptance check. Use synthetic objects only. Rank fixes by impact on one-handed daily use.
+Return annotated interaction states and observable checks for the specific question at hand. Geometry limits, widget residence, exact file syntax, gestures and artwork remain open. No new dual-Space comparison or waiting for a full design package.
 
 ## Components
 
@@ -103,7 +75,7 @@ These are reference capabilities for a mature launcher, not implementation requi
 | Icon pipeline | Load, resize, cache icons        | `LauncherActivityInfo.getIcon`, `AdaptiveIconDrawable`                           | Memory and first-frame cost                                                  |
 | UI state      | Track which surface is showing   | One state machine                                                                | Interrupted animations, Home pressed mid-transition                          |
 | Persistence   | Survive reboot and process death | Room (layout), DataStore (preferences)                                           | Store the user serial number, not the `UserHandle`. Add export/import        |
-| Settings      | Change behaviour                 | A normal screen                                                                  | Don't make everything configurable: you can edit code                        |
+| Settings      | Change behaviour                 | A normal screen                                                                  | Keep essentials simple and advanced controls reversible                        |
 | Diagnostics   | Find out why it broke            | Logs, crash capture                                                              | A crash-looping Home makes the phone hard to use                             |
 
 The `singleTask` callback expectation is a design reference. A callback alone does not prove a new Home interaction; verify device-specific behavior. Room and DataStore are reference options.
