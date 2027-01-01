@@ -40,13 +40,13 @@ These depend on lived needs and evidence after the daily-driver evaluation. No b
 6. **Deeper intentional intelligence.** Extend explicit controls only where evidence warrants more complex learning.
 7. **Personal expression.** Express understanding through interactions the owner finds meaningful.
 
-Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
+Reuse proven REFLECT components and native APIs first. Assess outside implementations on evidence, obligations, privacy and fit for the C12. The lead owns adoption decisions. Independent research can inform a workstream without delaying routine work. Use production-path regressions and independent challenges where conclusions can change. Investigate systematic errors even if rare. Disclose bounded uncertainty, reuse valid evidence and fix measurable bottlenecks before considering abstractions. These principles confer no build or data authorization.
 
 ### ARC · founder direction of 1 January 2027
 
 One personal launcher, one spatial foundation. ARC is open, asymmetric and thumb-oriented. STROKE should let the owner shape the experience without editing code, from a familiar sweep to multiple independently scrollable paths traced against a personal wallpaper. Keep a fast, usable default even with no customization, extra grants or prediction.
 
-The [register amendment](design/03_Design_Decision_Register_v4.md) supersedes the dual-Space decision. CURRENT survives in historical references and recoverable inactive data only in the intended product. The reviewed APK still offers both. The earlier design handoff is preserved at `5bc8828:docs/context.md`.
+The [register amendment](design/03_Design_Decision_Register_v4.md) supersedes the dual-Space decision. Stage 1 retains CURRENT as historical references and inactive storage only. The previously installed APK still offers both. No device upgrade has occurred. The earlier design handoff is preserved at `5bc8828:docs/context.md`.
 
 Core owns identity, actions, privacy and recovery for apps, people, media, places, documents and collections. Shapes describe geometry. Looks describe appearance. Bindings select actions. A profile combines explicit choices. Changing a Look never reorders objects. Applying a composition that changes placement requires a visible comparison, confirmation and a way back. Keep original Paper and Night available exactly. No automatic rearrangement or behaviour collection.
 
