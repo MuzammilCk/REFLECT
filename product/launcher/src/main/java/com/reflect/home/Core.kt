@@ -152,3 +152,30 @@ fun Item.matches(query: String) = label.contains(query.trim(), ignoreCase = true
 // Recovery must remain reachable if Back changes the epoch during a slow write.
 fun canShowContent(busy:Boolean, slow:Boolean, failed:Boolean, stored:Boolean, scanned:Boolean) =
     !busy && !slow && !failed && stored && scanned
+
+// The same committed book fixes all seat labels, actions and protection rules.
+// Only an ordinary locked Home can be carried across a pause. A fresh scan must
+// confirm profile state and every visible app's artwork before exposing it again.
+internal fun Book.sameHomeTargets(
+    previousProfiles:Set<Long>, profiles:Set<Long>, unchangedIcon:(Ref)->Boolean
+):Boolean {
+    if (active == null || previousProfiles != profiles) return false
+    return layout.seats.all { id ->
+        val item = items[id] ?: return@all id == null
+        if (exposure(item,profiles) != Exposure.VISIBLE) return@all true
+        val ref = item.primary ?: return@all true
+        when (ref.kind) {
+            Kind.SHORTCUT -> false
+            Kind.APP -> restrictions(ref).isEmpty() && unchangedIcon(ref)
+            else -> true
+        }
+    }
+}
+
+// Repairing a copied number must preserve the owner's choice of composer vs dialer.
+internal fun Item.forReplacement(old:Item?):Item {
+    if (kind != Kind.CONTACT || old?.kind != Kind.CONTACT) return this
+    val method = old.primary?.action ?: return this
+    val chosen = refs.singleOrNull { it.action == method } ?: return this
+    return copy(defaultId=chosen.id)
+}

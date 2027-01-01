@@ -90,8 +90,9 @@ fun HomeActivity.linkForm(kind:Kind,dest:Destination,initial:String="") {
     }
 }
 
-private fun HomeActivity.preview(item:Item,dest:Destination,grant:Uri?=null) {
+private fun HomeActivity.preview(candidate:Item,dest:Destination,grant:Uri?=null) {
     val old = book.items[dest.replace]
+    val item = candidate.forReplacement(old)
     if ((dest.replace != null && old == null) ||
         exposure(item)!=Exposure.VISIBLE || old != null && exposure(old)!=Exposure.VISIBLE) {
         message("Unavailable or protected. Review your preferences first.")
@@ -102,7 +103,7 @@ private fun HomeActivity.preview(item:Item,dest:Destination,grant:Uri?=null) {
         add(name)
         val ref = item.primary
         if (ref != null) note(when (ref.kind) {
-            Kind.CONTACT -> "Copies ${ref.target} locally. Dial by default, or choose Message. This number may go stale."
+            Kind.CONTACT -> "Copies ${ref.target} locally. Default action · ${ref.action}. This number may go stale."
             Kind.DOCUMENT -> "Keep read access to ${item.label}. You can reselect it if access changes."
             Kind.SHORTCUT -> "Pin ${item.label} for this launcher. The provider can revoke access."
             Kind.APP -> "${ref.target} · Profile ${ref.profile}"

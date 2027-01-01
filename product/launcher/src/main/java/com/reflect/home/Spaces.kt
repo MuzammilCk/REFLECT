@@ -183,6 +183,9 @@ private class SeatButton(
         isFocusable = true
         isSelected = checkMark != null
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        if (editing && !reserved && seat.kind != null) {
+            stateDescription = if (isSelected) "Selected, tap again to edit" else "Move or edit"
+        }
         contentDescription = listOfNotNull(title, note, "Seat ${seat.index + 1}").joinToString(", ")
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), tile(palette.document, palette.accent, 2))

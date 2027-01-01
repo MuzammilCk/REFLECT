@@ -140,7 +140,38 @@ private fun appResources() {
     println("PASS · app resource reuse, profile, component, updates, restrictions and failed lookup")
 }
 
+private fun resumeAndRepair() {
+    val app = Ref(Kind.APP,"a/a.Main","a",2)
+    val item = Item("A", listOf(app))
+    val book = Book().save(item).enter(Space.CURRENT,Layout().put(1,item.id))
+    val profiles = setOf(2L)
+    check(book.sameHomeTargets(profiles,profiles) { it == app })
+    check(!book.sameHomeTargets(profiles,profiles) { false })
+    check(!book.sameHomeTargets(profiles,emptySet()) { true })
+    check(!book.sameHomeTargets(emptySet(),profiles) { true })
+    val masked = book.protect(item,Boundary.PRIVATE,true)
+    check(masked.sameHomeTargets(profiles,profiles) { error("read private icon") })
+    check(!book.protect(item,Boundary.PAUSE,true).sameHomeTargets(profiles,profiles) { true })
+    val shortcut = app.copy(kind=Kind.SHORTCUT)
+    check(!book.save(item.copy(refs=listOf(shortcut))).sameHomeTargets(profiles,profiles) { true })
+    fun person(number:String):Item {
+        val dial = Ref(Kind.CONTACT,number,action="dial")
+        return Item("Example",listOf(dial,dial.copy(action="message",id=uniqueId())))
+    }
+    val before = person("100")
+    val message = before.copy(defaultId=before.refs.last().id)
+    val updated = person("200")
+    check(updated.forReplacement(null).primary?.action == "dial")
+    check(updated.forReplacement(before).primary?.action == "dial")
+    val repaired = updated.forReplacement(message)
+    check(repaired.primary == updated.refs.last())
+    check(roundTrip(Book().save(message).replace(message,repaired.copy(id=message.id)))
+        .items.getValue(message.id).primary == updated.refs.last())
+    println("PASS · warm Home eligibility, locked profile, private seat and contact action repair")
+}
+
 fun main() {
+    resumeAndRepair()
     appResources()
     check(canShowContent(false,false,false,true,true))
     for (slow in listOf(true,false)) check(!canShowContent(true,slow,false,true,true))

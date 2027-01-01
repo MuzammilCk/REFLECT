@@ -54,6 +54,7 @@ class HomeActivity : Activity() {
     private var listening = false
     private val icons = LruCache<String,Drawable.ConstantState>(48)
 
+    internal var homeLayers: HomeLayers? = null
     private var resourcesByApp:Map<String,AppResource> = emptyMap()
 
     private fun dropResources() {
@@ -131,7 +132,12 @@ class HomeActivity : Activity() {
                 reload()
             }
         }
-        render()
+        val layers = homeLayers
+        if (layers != null && layers.revision === revision && !busy && !failed &&
+            !authenticated && page == Page.HOME && deferred == null && sharedLink == null) {
+            // Only the recovery layer is visible while the scan is in flight.
+            findViewById<View>(android.R.id.content).visibility = View.VISIBLE
+        } else render()
         reload()
     }
 
@@ -147,6 +153,7 @@ class HomeActivity : Activity() {
         inventory = null
         // Remove sensitive views before another activity owns the foreground.
         window.decorView.findViewById<View>(android.R.id.content)?.visibility = View.INVISIBLE
+        homeLayers?.showHome(false)
         super.onPause()
     }
 
@@ -256,7 +263,11 @@ class HomeActivity : Activity() {
                 failed = state == null
                 slow = false
                 busy = false
-                if (foreground) { render(); reload() }
+                if (foreground) {
+                    // The first frame already contains both recovery exits.
+                    if (failed || inventory != null) render()
+                    reload()
+                }
             }
         }
     }
@@ -343,7 +354,15 @@ class HomeActivity : Activity() {
                 if (previous[key] == null || previous[key] !== resourcesByApp[key]) icons.remove(key)
             }
             inventory = fresh ?: Inventory(emptyList(),emptyList(),"Apps unavailable · Retry", emptySet())
-            render()
+            val layers = homeLayers
+            if (layers != null && layers.waiting && layers.revision === current &&
+                page == Page.HOME && !authenticated && !shape && !failed && undo == null &&
+                fresh != null && current.book.sameHomeTargets(layers.profiles,fresh.unlocked) { ref ->
+                    icons.get(ref.key) != null && resourcesByApp[ref.key] != null
+                }) {
+                layers.showHome(true)
+                restoreSeatFocus(layers.home)
+            } else render()
             val resume = deferred
             deferred = null
             val link = sharedLink

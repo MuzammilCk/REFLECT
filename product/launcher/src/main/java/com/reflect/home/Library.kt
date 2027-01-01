@@ -116,7 +116,9 @@ fun HomeActivity.collectionPage() = stack(16).apply {
         when (exposure(item)) {
             Exposure.VISIBLE -> addView(row().apply {
                 grow(chip(item.label) { activate(item) })
-                addView(chip("Actions") { details(item) })
+                addView(chip("Actions") { details(item) }.apply {
+                    contentDescription = "Actions for ${item.label}"
+                })
             })
             Exposure.HIDDEN -> Unit
             else -> addView(chip("Protected item") { concealed(item) })

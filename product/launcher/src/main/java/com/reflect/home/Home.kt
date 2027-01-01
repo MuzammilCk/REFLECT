@@ -7,8 +7,19 @@ import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
+internal class HomeLayers(
+    val home: View, private val recovery: View, val revision: Revision, val profiles: Set<Long>
+) {
+    val waiting get() = home.visibility != View.VISIBLE
+    fun showHome(ready:Boolean) {
+        home.visibility = if (ready) View.VISIBLE else View.INVISIBLE
+        recovery.visibility = if (ready) View.INVISIBLE else View.VISIBLE
+    }
+}
+
 fun HomeActivity.render() {
     if (!foreground || isDestroyed) return
+    homeLayers = null
     pageSerial++
     val root = stack()
     val p = colors
@@ -17,19 +28,21 @@ fun HomeActivity.render() {
     window.navigationBarColor = p.paper
     val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
     window.insetsController?.setSystemBarsAppearance(if (p.paper == 0xfff5f2e9.toInt()) mask else 0,mask)
-    root.setOnApplyWindowInsetsListener { v,insets ->
+    val insetsListener = View.OnApplyWindowInsetsListener { v,insets ->
         val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-        v.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+        val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+        v.setPadding(safe.left,safe.top,safe.right,maxOf(gestures.bottom,safe.bottom))
         insets
     }
+    root.setOnApplyWindowInsetsListener(insetsListener)
     fun middle(v:View,scrollable:Boolean=true) {
         root.addView(if (scrollable) ScrollView(this).apply {
             isFillViewport = true
             addView(v)
         } else v,LinearLayout.LayoutParams(-1,0,1f))
     }
-    fun bar(vararg views:View) {
-        root.addView(row().apply {
+    fun bar(vararg views:View, parent:LinearLayout = root) {
+        parent.addView(row().apply {
             setPadding(dp(10),dp(6),dp(10),dp(8))
             views.forEachIndexed { i,v ->
                 addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { if (i>0) marginStart=dp(6) })
@@ -40,9 +53,9 @@ fun HomeActivity.render() {
         // Recovery is available even if a provider or SQLite operation is stalled.
         setOnClickListener { if (this@render.foreground) { interrupt(); action() } }
     }
-    fun recovery() = bar(
+    fun recovery(parent:LinearLayout = root) = bar(
         escape("Home settings") { stock() },
-        escape("Settings") { external(Intent(Settings.ACTION_SETTINGS)) }
+        escape("Settings") { external(Intent(Settings.ACTION_SETTINGS)) }, parent=parent
     )
     val ready = canShowContent(busy,slow,failed,revision != null,inventory != null)
     listen(ready && page == Page.WIDGETS)
@@ -95,8 +108,15 @@ fun HomeActivity.render() {
                 render()
             })
         })
-        if (shape) root.addView(text(if (selected==null) "Select a seat to move or edit" else "Tap another seat to move, or the same seat to edit",14,p.accent).apply {
+        // Reserve both hints so selection never moves the targets under a finger.
+        root.addView(FrameLayout(this).apply {
             setPadding(dp(16),0,dp(16),dp(4))
+            listOf("Select a seat to move or edit","Tap another to move, same to edit").forEachIndexed { i,label ->
+                addView(text(label,14,p.accent).apply {
+                    visibility = if (shape && (i == 0) == (selected == null)) View.VISIBLE else View.INVISIBLE
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                })
+            }
         })
         middle(homeField(space))
         bar(chip("Everything",true) { go(Page.ALL) },
@@ -128,17 +148,30 @@ fun HomeActivity.render() {
             else -> Unit
         }
     }
-    setContentView(root)
+    if (ready && page == Page.HOME && book.active != null && !authenticated && !shape && undo == null) {
+        val cover = stack().apply {
+            visibility = View.INVISIBLE
+            setBackgroundColor(p.paper)
+            setOnApplyWindowInsetsListener(insetsListener)
+            addView(text("Opening Home…",18,p.muted).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(-1,0,1f))
+            recovery(this)
+        }
+        homeLayers = HomeLayers(root,cover,requireNotNull(revision),requireNotNull(inventory).unlocked)
+        setContentView(FrameLayout(this).apply { addView(root); addView(cover) })
+    } else setContentView(root)
     findViewById<View>(android.R.id.content).visibility = View.VISIBLE
     root.requestApplyInsets()
-    if (ready) {
-        val tag = focusTag
-        focusTag = null
-        if (tag != null) root.post {
-            root.findViewWithTag<View>(tag)?.let {
-                it.requestFocus()
-                it.requestRectangleOnScreen(android.graphics.Rect(0,0,it.width,it.height),true)
-            }
+    if (ready) restoreSeatFocus(root)
+}
+
+internal fun HomeActivity.restoreSeatFocus(root:View) {
+    val tag = focusTag ?: return
+    focusTag = null
+    root.post {
+        if (foreground && root.isShown) root.findViewWithTag<View>(tag)?.let {
+            it.requestFocus()
+            it.requestRectangleOnScreen(android.graphics.Rect(0,0,it.width,it.height),true)
         }
     }
 }
