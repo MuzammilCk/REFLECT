@@ -95,30 +95,32 @@ private fun widgetChecks() {
         val key = WidgetKey("provider","Widget",3)
         val released = mutableListOf<Int>()
         val existing = intArrayOf(1,2)
-        rejected { state.reconcile(existing,null,released::add) }
+        check(state.reconcile(existing,null,released::add)==WidgetInventory(emptyList(),true))
         var allocated = false
         rejected { state.reserve(key,existing) { allocated=true; 3 } }
         check(!allocated && released.isEmpty() && !dir.resolve("widgets").exists())
         val slot = state.reserve(key,intArrayOf()) { 1 }
         rejected { state.reserve(key,intArrayOf(1)) { 1 } }
-        rejected { state.reconcile(existing,slot,released::add) }
-        check(released.isEmpty() && state.reconcile(intArrayOf(1),slot,released::add)==listOf(slot))
+        check(state.reconcile(existing,slot,released::add)==WidgetInventory(listOf(slot),true))
+        check(released.isEmpty() && state.reconcile(intArrayOf(1),slot,released::add)==WidgetInventory(listOf(slot),false))
         val saved = slot.copy(pending=false)
         state.change(slot,saved)
         rejected { state.change(slot,saved) }
         val resized = saved.copy(width=120,height=240)
         state.change(saved,resized)
-        state.reserve(key,intArrayOf(1)) { 3 }
+        val pending = state.reserve(key,intArrayOf(1)) { 3 }
         val before = dir.resolve("widgets").readBytes()
-        rejected { state.reconcile(intArrayOf(1,2,3),null,released::add) }
+        val uncertain = state.reconcile(intArrayOf(1,2,3),null,released::add)
+        check(uncertain.uncertain && uncertain.slots.filterNot { it.pending }==listOf(resized))
+        check(state.reconcile(intArrayOf(1),null,released::add).slots==listOf(resized,pending))
         check(released.isEmpty() && before.contentEquals(dir.resolve("widgets").readBytes()))
         rejected { state.reconcile(intArrayOf(1,3),null) { error("release failed") } }
-        check(WidgetState(dir).reconcile(intArrayOf(3),null,released::add)==listOf(resized))
+        check(WidgetState(dir).reconcile(intArrayOf(3),null,released::add).slots==listOf(resized))
         check(released==listOf(3))
         state.change(resized,resized.copy(pending=true))
-        check(state.reconcile(intArrayOf(1),null,released::add).isEmpty())
+        check(state.reconcile(intArrayOf(1),null,released::add).slots.isEmpty())
         check(released==listOf(3,1))
-        rejected { state.reconcile(existing,null,released::add) }
+        check(state.reconcile(existing,null,released::add)==WidgetInventory(emptyList(),true))
         dir.resolve("widgets").writeBytes(byteArrayOf(0,0,0,9))
         rejected { state.reconcile(existing,null,released::add) }
         check(released==listOf(3,1))

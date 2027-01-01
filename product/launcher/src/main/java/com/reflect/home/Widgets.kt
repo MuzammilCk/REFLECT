@@ -67,6 +67,7 @@ class Widgets(
     private var generation = 0
     private var busy = false
     private var failed = false
+    private var uncertain = false
     private var waiting: Prompt? = null
     private var returned: Prompt? = null
     private var allowed: ((String, Long) -> Boolean)? = null
@@ -177,11 +178,13 @@ class Widgets(
         work({
             host.startListening()
             reconcile(resume?.slot)
-        }) { records ->
-            slots = records.filterNot { it.pending }
+        }) { inventory ->
+            uncertain = inventory.uncertain
+            if (uncertain) resizing = null
+            slots = inventory.slots.filterNot { it.pending }
             returned = null
-            if (resume != null) {
-                if (resume.slot in records && resume.slot.key.permitted()) {
+            if (resume != null && !uncertain) {
+                if (resume.slot in inventory.slots && resume.slot.key.permitted()) {
                     verify(resume.slot, resume.configuring)
                 } else {
                     cancel()
@@ -364,7 +367,10 @@ class Widgets(
             }
             else -> {
                 note("Widgets can display content and open actions from their apps.")
-                button("Add widget", true) { pick() }
+                if (uncertain) {
+                    note("Some widget records are missing. Existing widgets are kept. Editing is paused until ownership is verified.")
+                    button("Retry", true) { load() }
+                } else button("Add widget", true) { pick() }
                 for (slot in slots) {
                     if (!slot.key.permitted()) continue
                     val provider = bound[slot.id]
@@ -413,11 +419,11 @@ class Widgets(
                                 }
                             }
                             button("Done", true) { resizing = null; refresh() }
-                        } else if (vertical || horizontal) {
+                        } else if (!uncertain && (vertical || horizontal)) {
                             button("Resize") { resizing = slot.id; refresh() }
                         }
                     }
-                    button("Remove widget") { resizing = null; removing = slot.id; refresh() }
+                    if (!uncertain) button("Remove widget") { resizing = null; removing = slot.id; refresh() }
                 }
             }
         }

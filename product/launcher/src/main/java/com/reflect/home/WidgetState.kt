@@ -17,6 +17,8 @@ internal data class WidgetSlot(
     val pending: Boolean = true
 )
 
+internal data class WidgetInventory(val slots: List<WidgetSlot>, val uncertain: Boolean)
+
 /**
  * One installation-local host. All calls, including allocation
  * and removal, run on the same serial executor. A bad/newer ledger is never reset.
@@ -64,17 +66,17 @@ internal class WidgetState(directory: File) {
         Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
-    private fun checkedSlots(owned: IntArray): List<WidgetSlot> {
+    private fun inspect(owned: IntArray): WidgetInventory {
         val slots = read()
         // An unknown ID could represent a previously saved widget whose ledger
         // was lost. Neither a crash nor an empty file proves it is disposable.
         val recorded = slots.mapTo(mutableSetOf()) { it.id }
-        check(owned.all { it in recorded }) { "Widget ownership needs recovery" }
-        return slots
+        return WidgetInventory(slots, owned.any { it !in recorded })
     }
 
     fun reserve(key: WidgetKey, owned: IntArray, allocate: () -> Int): WidgetSlot {
-        val slots = checkedSlots(owned)
+        val (slots, uncertain) = inspect(owned)
+        check(!uncertain) { "Widget ownership needs recovery" }
         val slot = WidgetSlot(allocate(), key)
         check(slot.id > 0 && slots.none { it.id == slot.id })
         write(slots + slot)
@@ -90,14 +92,16 @@ internal class WidgetState(directory: File) {
     }
 
     // Release only known, abandoned reservations. If release fails, keep the
-    // evidence to retry. An incomplete host scan cannot erase a confirmed slot.
-    fun reconcile(owned: IntArray, keep: WidgetSlot?, release: (Int) -> Unit): List<WidgetSlot> {
-        val slots = checkedSlots(owned)
-        val retained = slots.filter { !it.pending || it == keep }
-        if (retained != slots) {
-            for (slot in slots) if (slot.pending && slot != keep && slot.id in owned) release(slot.id)
-            write(retained)
+    // evidence to retry. An incomplete scan must not erase even a pending entry.
+    fun reconcile(owned: IntArray, keep: WidgetSlot?, release: (Int) -> Unit): WidgetInventory {
+        val inventory = inspect(owned)
+        if (inventory.uncertain) return inventory
+        val (abandoned, retained) = inventory.slots.partition {
+            it.pending && it != keep && it.id in owned
         }
-        return retained
+        if (abandoned.isEmpty()) return inventory
+        abandoned.forEach { release(it.id) }
+        write(retained)
+        return WidgetInventory(retained, false)
     }
 }
