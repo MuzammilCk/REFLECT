@@ -155,10 +155,9 @@ fun HomeActivity.render() {
         when (page) {
             Page.WIDGETS -> {
                 val profiles = inventory?.unlocked.orEmpty()
-                val rules = book.policies
+                val saved = book
                 middle(widgets.view(p) { pkg,serial ->
-                    serial in profiles && rules["provider/$serial/$pkg"].isNullOrEmpty() &&
-                        rules.none { (key,flags) -> key.startsWith("app/$serial/$pkg/") && Boundary.HIDDEN in flags }
+                    serial in profiles && saved.widgetAllowed(pkg,serial)
                 })
             }
             Page.ALL -> middle(library(),false)
@@ -169,8 +168,7 @@ fun HomeActivity.render() {
     if (ready && page == Page.HOME && book.active != null && !authenticated && !shape && undo == null) {
         inventory?.let { homeLayers = HomeLayers(root,requireNotNull(revision),it.unlocked) }
     }
-    setContentView(root)
-    findViewById<View>(android.R.id.content).visibility = View.VISIBLE
+    present(root)
     root.requestApplyInsets()
     if (ready) restoreSeatFocus(root)
 }

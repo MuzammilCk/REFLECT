@@ -38,7 +38,9 @@ class HomeActivity : Activity() {
     var selected:Int? = null
     var panel:Dialog? = null
     var authenticated = false
-    var authenticating = false
+    internal val privateAccess = PrivateAccess()
+    internal var protectedSurface:Dialog? = null
+    internal fun surfaceFocused() = protectedSurface?.window?.decorView?.hasWindowFocus() ?: hasWindowFocus()
     var undo:Book? = null
     var pendingPick: Pick? = null
     var deferred: (() -> Unit)? = null
@@ -68,7 +70,6 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.setDecorFitsSystemWindows(false)
         if (savedInstanceState == null) receiveShare(intent)
         readBook()
@@ -86,7 +87,8 @@ class HomeActivity : Activity() {
         outState.putBoolean("created",true)
     }
 
-    fun interrupt() {
+    fun interrupt(credentialPause:Boolean = false) {
+        privateAccess.cancel(keepRequest = credentialPause)
         authenticated = false
         selected = null
         shape = false
@@ -103,7 +105,12 @@ class HomeActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus:Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) clockTaps?.cancel()
+        if (hasFocus) continuePrivateAccess()
+        if (!hasFocus) {
+            clockTaps?.cancel()
+            if (privateAccess.granted) privateAccess.cancel()
+        }
+        if (protectedSurface?.isShowing == true) return
         if (!hasFocus && foreground && panel?.isShowing != true) {
             if (authenticated || opening || selected != null) {
                 interrupt()
@@ -119,13 +126,13 @@ class HomeActivity : Activity() {
         interrupt()
         receiveShare(incoming)
         pendingPick = null
-        authenticating = false
         go(Page.HOME)
         if (foreground) reload()
     }
 
     override fun onResume() {
         super.onResume()
+        privateAccess.resume()
         foreground = true
         opening = false
         actions.start {
@@ -154,7 +161,8 @@ class HomeActivity : Activity() {
 
     override fun onPause() {
         foreground = false
-        interrupt()
+        interrupt(credentialPause = true)
+        closeProtectedSurface()
         scan++
         actions.stop()
         listen(false)
@@ -168,6 +176,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        closeProtectedSurface()
         widgets.abandon()
         writer.execute { store.close() }
         super.onDestroy()
@@ -180,6 +189,7 @@ class HomeActivity : Activity() {
     }
 
     fun go(to:Page,id:String?=null) {
+        privateAccess.cancel()
         dismissPanel()
         opening = false
         slow = false
@@ -195,6 +205,7 @@ class HomeActivity : Activity() {
 
     @Deprecated("Android 11 Home uses explicit layer navigation")
     override fun onBackPressed() {
+        privateAccess.cancel()
         if (panel != null) dismissPanel()
         else if (page != Page.HOME || shape || authenticated) {
             authenticated = false
@@ -208,16 +219,30 @@ class HomeActivity : Activity() {
             widgets.result(requestCode,resultCode,data)
             return
         }
-        if (requestCode == AUTH) {
-            if (authenticating && resultCode == RESULT_OK &&
-                !getSystemService(KeyguardManager::class.java).isDeviceLocked) {
-                authenticated = true
-                deferred = { manage() }
+        if (requestCode >= 1000) {
+            if (privateAccess.result(requestCode,resultCode == RESULT_OK)) {
+                if (resultCode != RESULT_OK) message("Private items remain locked.")
+                else continuePrivateAccess()
             }
-            authenticating = false
             return
         }
         handlePicker(requestCode,resultCode,data?.data)
+    }
+
+    private fun continuePrivateAccess() {
+        if (!privateAccess.granted) return
+        val ready = readyForInput() && surfaceFocused() && inventory != null && revision != null && !failed
+        if (!ready) return
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val unlocked = runCatching { keyguard.isDeviceSecure && !keyguard.isDeviceLocked }.getOrDefault(false)
+        if (!privateAccess.consume(ready,unlocked)) {
+            message("Unlock your device and try again.")
+            return
+        }
+        authenticated = true
+        render()
+        manage()
+        reload()
     }
 
     fun readyForInput() = foreground && !busy && !opening && !isFinishing && !isDestroyed
@@ -259,7 +284,6 @@ class HomeActivity : Activity() {
         if (revision != null || failed) {
             interrupt()
             pendingPick = null
-            authenticating = false
             page = Page.HOME
             scan++
             inventory = null
@@ -312,6 +336,11 @@ class HomeActivity : Activity() {
     ) {
         if (!readyForInput()) return
         val old = revision ?: return
+        privateAccess.cancel()
+        if (old.home.policies != next.policies) {
+            // Retire any previously public frame before the privacy write.
+            findViewById<View>(android.R.id.content).visibility = View.INVISIBLE
+        }
         dismissPanel()
         busy = true
         // Keep the current frame during a normal quick commit. Any navigation or
@@ -387,6 +416,10 @@ class HomeActivity : Activity() {
                 }) {
                 restoreSeatFocus(layers.home)
             } else render()
+            if (privateAccess.granted) {
+                continuePrivateAccess()
+                return@worker
+            }
             val resume = deferred
             deferred = null
             val link = sharedLink

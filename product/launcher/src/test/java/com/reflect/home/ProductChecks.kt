@@ -244,7 +244,76 @@ private fun earlyHomeAndKeyboard() {
     println("PASS · masked Home readiness, local profile and keyboard selection guards")
 }
 
+private fun sharedProvider() {
+    val a = Item("One",listOf(Ref(Kind.APP,"pkg/pkg.One","pkg",7)))
+    val b = Item("Two",listOf(Ref(Kind.APP,"pkg/pkg.Two","pkg",7)))
+    val shortcut = Item("Shortcut",listOf(Ref(Kind.SHORTCUT,"id","pkg",7)))
+    val profile = setOf(7L)
+    val base = Book().save(a).save(b).save(shortcut)
+    val both = roundTrip(base.protect(a,Boundary.PRIVATE,true).protect(b,Boundary.PRIVATE,true))
+    val key = a.primary!!.providerKey
+    for ((first,last) in listOf(a to b,b to a)) {
+        val one = roundTrip(both.protect(first,Boundary.PRIVATE,false))
+        check(!one.directlyPrivate(first) && one.directlyPrivate(last))
+        for (item in listOf(a,b,shortcut)) check(one.exposure(item,profile)==Exposure.PRIVATE)
+        check(!one.widgetAllowed("pkg",7) && one.widgetAllowed("pkg",8))
+        check(key !in one.orphanRules())
+        check(one.protect(last,Boundary.PRIVATE,false)==base)
+        val orphan = one.delete(last.id)
+        val removed = last.primary!!.key
+        check(orphan.orphanRules()==setOf(removed))
+        rejected { orphan.forgetOrphan(key) }
+        check(roundTrip(orphan.forgetOrphan(removed))==base.delete(last.id))
+    }
+    val missing = roundTrip(both.copy(policies=both.policies-key))
+    check(missing.privateProvider(key) && missing.hasPrivateProviders && !missing.widgetAllowed("pkg",7))
+    check(missing.exposure(shortcut,profile)==Exposure.PRIVATE)
+    val legacy = base.copy(policies=mapOf(key to setOf(Boundary.PRIVATE)))
+    check(legacy.orphanRules()==setOf(key) && legacy.forgetOrphan(key)==base)
+    val individual = base.protect(shortcut,Boundary.PRIVATE,true)
+    check(individual.widgetAllowed("pkg",7) && individual.exposure(a,profile)==Exposure.VISIBLE)
+    check(individual.exposure(shortcut,profile)==Exposure.PRIVATE)
+    check(!base.protect(a,Boundary.HIDDEN,true).widgetAllowed("pkg",7))
+    println("PASS · shared app privacy, missing and orphaned markers, explicit removal and widgets")
+}
+
+private fun accessAndLock() {
+    val auth = PrivateAccess()
+    check(auth.begin(1001) && !auth.begin(1002))
+    auth.cancel(keepRequest=true)
+    check(!auth.result(1002,true) && auth.result(1001,true))
+    auth.resume()
+    check(!auth.consume(false,true) && auth.consume(true,true) && !auth.consume(true,true))
+    check(auth.begin(1002) && auth.result(1002,false) && !auth.consume(true,true))
+    check(auth.begin(1003) && auth.result(1003,true) && !auth.consume(true,false))
+    check(!auth.consume(true,true))
+    check(auth.begin(1006))
+    auth.resume()
+    check(!auth.result(1006,true))
+    check(auth.begin(1004))
+    auth.cancel()
+    check(!auth.result(1004,true) && auth.begin(1005) && auth.result(1005,true))
+    auth.cancel(keepRequest=true)
+    check(!auth.consume(true,true))
+    for (revealed in listOf(false,true)) for (widgets in listOf(false,true))
+        check(needsSecureSurface(revealed,widgets) == (revealed || widgets))
+    val conn = LockConnection<Any>()
+    val a = Any()
+    val b = Any()
+    check(!conn.request { error("Disconnected") })
+    conn.attach(a)
+    check(!conn.request { false })
+    conn.attach(b)
+    conn.detach(a)
+    check(conn.connected && conn.request { it === b })
+    conn.detach(b)
+    check(!conn.connected && !conn.request { error("Detached") })
+    println("PASS · credential continuation, lockout, interruption, protected surfaces and service reconnect")
+}
+
 fun main() {
+    sharedProvider()
+    accessAndLock()
     earlyHomeAndKeyboard()
     lockTaps()
     resumeAndRepair()

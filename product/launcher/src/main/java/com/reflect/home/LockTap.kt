@@ -29,3 +29,12 @@ internal class LockTap(private val slop:Int, private val timeout:Long) {
         return lock
     }
 }
+
+// A late disconnect from a previous binding cannot clear the current one.
+internal class LockConnection<T:Any> {
+    private var service:T? = null
+    val connected get() = service != null
+    fun attach(value:T) { service = value }
+    fun detach(value:T) { if (service === value) service = null }
+    fun request(action:(T)->Boolean):Boolean = service?.let(action) ?: false
+}

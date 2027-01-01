@@ -1,0 +1,9 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/lock_description"
+    android:canRetrieveWindowContent="false"
+    android:canRequestTouchExplorationMode="false"
+    android:canRequestFilterKeyEvents="false"
+    android:canControlMagnification="false"
+    android:canPerformGestures="false"
+    android:canRequestFingerprintGestures="false"
+    android:canTakeScreenshot="false" />

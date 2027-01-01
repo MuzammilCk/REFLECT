@@ -1,0 +1,3 @@
+<resources>
+    <string name="lock_description">Lock the screen only when you double-tap the REFLECT clock or select Lock screen now. No screen reading, screenshots, key monitoring or accessibility events.</string>
+</resources>

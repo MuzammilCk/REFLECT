@@ -29,6 +29,27 @@ grep -q 'android.app.device_admin' <<<"$manifest"
 policy=$("$buildTools/aapt2" dump xmltree "$apk" --file res/xml/lock_policy.xml)
 [[ $(awk '$1=="E:" { print $2 }' <<<"$policy") = $'device-admin\nuses-policies\nforce-lock' ]]
 echo 'PASS · compiled lock-only device policy'
+# Only Android may bind this opt-in service. Reject event subscriptions, flags
+# and extra capabilities, including future attributes not on this allowlist.
+[[ $(grep -c 'E: service ' <<<"$manifest") == 1 ]]
+service=$(sed -n '/E: service /,/^          E: /p' <<<"$manifest")
+for value in com.reflect.home.AccessibilityLock android.permission.BIND_ACCESSIBILITY_SERVICE \
+    android.accessibilityservice.AccessibilityService android.accessibilityservice; do
+    grep -Fq "=\"$value\"" <<<"$service"
+done
+grep -Eq ':exported\(.*\)=true' <<<"$service"
+lockId=$("$buildTools/aapt2" dump resources "$apk" | awk '$3=="xml/accessibility_lock" {print $2}')
+[[ -n $lockId ]]
+grep -Fq "=@$lockId" <<<"$service"
+config=$("$buildTools/aapt2" dump xmltree "$apk" --file res/xml/accessibility_lock.xml)
+[[ $(awk '$1=="E:" {print $2}' <<<"$config") == accessibility-service ]]
+[[ $(grep -c 'A: ' <<<"$config") == 8 ]]
+grep -Eq ':description\(.*\)=@' <<<"$config"
+for capability in RetrieveWindowContent RequestTouchExplorationMode RequestFilterKeyEvents \
+    ControlMagnification PerformGestures RequestFingerprintGestures TakeScreenshot; do
+    grep -Eq ":can$capability\\(.*\\)=false$" <<<"$config"
+done
+echo 'PASS · system-bound lock service, no subscribed events, flags or capabilities'
 sha256sum "$apk"
 fixture=product/launcher/build/outputs/apk/androidTest/debug/launcher-debug-androidTest.apk
 "$buildTools/apksigner" verify "$fixture"

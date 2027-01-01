@@ -115,7 +115,7 @@ fun HomeActivity.library():View {
     list.emptyView = empty
     root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
     fun indicated():Item? {
-        if (!current() || !input.hasFocus() || !hasWindowFocus() || input.text.toString() != query) return null
+        if (!current() || !input.hasFocus() || !surfaceFocused() || input.text.toString() != query) return null
         val view = list.getChildAt(0) ?: return null
         val row = view.tag as? LibraryRow ?: return null
         if (!view.isShown || view.top < 0 || view.bottom > list.height || row.filter != query) return null

@@ -22,10 +22,15 @@ private fun HomeActivity.credentialReady():Boolean =
 internal fun HomeActivity.screenLockOptions() {
     val active = runCatching { policy?.isAdminActive(admin) }.getOrNull()
     panel("Screen lock") {
-        note("Double-tap the clock or use Lock screen now. After locking, enter your PIN, pattern or password. Verify double-tap wake first.")
-        note("Optional device admin access permits only locking. Deactivate before uninstalling. You can also use Android Settings → Security → Device admin apps.")
+        val connected = AccessibilityLock.connected
+        note(if (connected) "Lock service connected. Double-tap the clock or use Lock screen now. Android decides whether fingerprint unlock is available."
+            else "Clock locking is off. To use it, enable REFLECT lock only in Android Accessibility settings. Check double-tap wake first.")
+        note("Accessibility is powerful. This optional service only requests the system lock action. It requests no screen content, events, screenshots or key access.")
+        if (connected) option("Lock screen now",true) { requestScreenLock() }
+        option("Android accessibility settings") { external(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        note("Separate device admin lock requires a PIN, pattern or password after locking. Deactivate admin before uninstalling.")
         if (active == true) {
-            option("Lock screen now",true) { requestScreenLock() }
+            option("Lock with device admin") { requestScreenLock(useAdmin = true) }
             option("Deactivate screen lock") {
                 runCatching { requireNotNull(policy).removeActiveAdmin(admin) }
                     .onSuccess { message("Removal requested. Reopen Screen lock to verify.") }
@@ -33,30 +38,33 @@ internal fun HomeActivity.screenLockOptions() {
             }
         } else if (active == false && packageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN)
             && credentialReady()) {
-            option("Review activation in Android",true) {
+            option("Review device admin in Android",true) {
                 external(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .setPackage("com.android.settings")
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN,admin)
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                         "Allow manual screen locking only. A PIN, pattern or password is required after locking."))
             }
-        } else note("Screen lock unavailable. A secure device credential and Android device admin support are required.")
+        } else note("Device admin unavailable. A secure device credential and Android device admin support are required.")
         option("Android security settings") { external(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
     }
 }
 
-private fun HomeActivity.requestScreenLock() {
+private fun HomeActivity.requestScreenLock(useAdmin:Boolean = false) {
     if (!readyForInput() || revision == null || failed) return
     try {
         val manager = policy
-        if (manager == null || !manager.isAdminActive(admin) || !credentialReady()) {
+        val available = if (useAdmin) manager?.isAdminActive(admin) == true else AccessibilityLock.connected
+        if (!available || !credentialReady()) {
             message("Lock unavailable. Check Screen lock in More.")
             return
         }
         interrupt()
         // Drop any authenticated view before asking Android to lock the device.
         go(Page.HOME)
-        manager.lockNow()
+        // A lost accessibility connection must never silently force a PIN.
+        if (useAdmin) requireNotNull(manager).lockNow()
+        else if (!AccessibilityLock.lock()) message("System lock unavailable. Check Screen lock in More.")
     } catch (_:RuntimeException) {
         message("Lock unavailable. Check Screen lock in More.")
     }
@@ -75,7 +83,7 @@ internal fun HomeActivity.clockLock(clock:View) {
             taps.cancel()
             visit = epoch
         }
-        if (!readyForInput() || !hasWindowFocus() || !view.isShown || shape || panel != null ||
+        if (!readyForInput() || !surfaceFocused() || !view.isShown || shape || panel != null ||
             page != Page.HOME || event.pointerCount != 1 ||
             event.flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED != 0) {
             taps.cancel()

@@ -118,6 +118,7 @@ fun HomeActivity.dismissPanel() {
 
 fun HomeActivity.panel(title:String,content:Panel.()->Unit) {
     if (!readyForInput()) return
+    privateAccess.cancel()
     dismissPanel()
     val dialog = object : Dialog(this) {
         override fun onWindowFocusChanged(hasFocus:Boolean) {
@@ -138,6 +139,13 @@ fun HomeActivity.panel(title:String,content:Panel.()->Unit) {
     Panel(this,box,dialog).content()
     dialog.setContentView(ScrollView(this).apply { addView(box) })
     dialog.setCanceledOnTouchOutside(true)
+    dialog.setOnCancelListener {
+        if (panel === dialog && authenticated && foreground) {
+            interrupt()
+            go(Page.HOME)
+            reload()
+        }
+    }
     dialog.setOnDismissListener { if (panel === dialog) panel = null }
     dialog.window?.apply {
         addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -148,4 +156,50 @@ fun HomeActivity.panel(title:String,content:Panel.()->Unit) {
     panel = dialog
     dialog.show()
     dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels,dp(520)),-2)
+}
+
+// Keep every protected frame on its own secure surface from first attachment
+// through teardown. Never relax protection on a window that held private data.
+internal fun HomeActivity.closeProtectedSurface() {
+    val old = protectedSurface ?: return
+    protectedSurface = null
+    old.window?.decorView?.visibility = View.INVISIBLE
+    old.dismiss()
+}
+
+internal fun HomeActivity.present(root:View) {
+    if (!needsSecureSurface(authenticated,page == Page.WIDGETS)) {
+        closeProtectedSurface()
+        setContentView(root)
+        findViewById<View>(android.R.id.content).visibility = View.VISIBLE
+        return
+    }
+    findViewById<View>(android.R.id.content).visibility = View.INVISIBLE
+    val surface = protectedSurface ?: object:Dialog(this,R.style.Reflect) {
+        @Deprecated("System Back on Android 11")
+        override fun onBackPressed() = this@present.onBackPressed()
+        override fun onWindowFocusChanged(hasFocus:Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (!hasFocus) clockTaps?.cancel()
+            if (!hasFocus && foreground && protectedSurface === this && panel?.isShowing != true &&
+                (authenticated || opening || selected != null)) {
+                interrupt()
+                render()
+            }
+        }
+    }.also {
+        it.setCanceledOnTouchOutside(false)
+        requireNotNull(it.window).apply {
+            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setDecorFitsSystemWindows(false)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            setWindowAnimations(0)
+        }
+        protectedSurface = it
+    }
+    surface.setContentView(root)
+    if (!surface.isShowing) {
+        surface.show()
+        surface.window?.setLayout(-1,-1)
+    }
 }

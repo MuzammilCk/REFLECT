@@ -65,6 +65,12 @@ data class Layout(
     fun swap(a: Int, b: Int) = put(a, seats[b]).put(b, seats[a])
 }
 
+private fun appProvider(key:String):String? {
+    if (!key.startsWith("app/")) return null
+    val parts = key.split('/',limit=4)
+    return if (parts.size == 4) "provider/${parts[1]}/${parts[2]}" else null
+}
+
 data class Book(
     val items: Map<String, Item> = emptyMap(),
     val layouts: Map<Space, Layout> = emptyMap(),
@@ -119,17 +125,65 @@ data class Book(
         layouts = layouts.mapValues { (_,l) -> l.copy(seats = l.seats.map { it?.takeUnless { key -> key == id } }) }
     )
 
-    fun restrictions(ref: Ref) = policies[ref.key].orEmpty() + policies[ref.providerKey].orEmpty()
+    // v1 stores both the component rule and a provider marker. Derive coverage
+    // from direct rules too, including deleted targets and older missing markers.
+    private val privateApps by lazy {
+        policies.keys.mapNotNullTo(mutableSetOf()) { key ->
+            if (Boundary.PRIVATE in policies[key].orEmpty()) appProvider(key) else null
+        }
+    }
+    internal val hasPrivateProviders get() = privateApps.isNotEmpty() ||
+        policies.any { (key,rules) -> key.startsWith("provider/") && Boundary.PRIVATE in rules }
+
+    internal fun privateProvider(key:String) =
+        key in privateApps || Boundary.PRIVATE in policies[key].orEmpty()
+
+    internal fun widgetAllowed(pkg:String,serial:Long) =
+        !privateProvider("provider/$serial/$pkg") && policies.none { (key,rules) ->
+            key.startsWith("app/$serial/$pkg/") && Boundary.HIDDEN in rules
+        }
+
+    fun restrictions(ref: Ref):Set<Boundary> {
+        val flags = policies[ref.key].orEmpty() + policies[ref.providerKey].orEmpty()
+        return if (ref.providerKey in privateApps) flags + Boundary.PRIVATE else flags
+    }
     fun restricted(item: Item, rule: Boundary) = item.refs.any { rule in restrictions(it) }
-    fun protect(item: Item, rule: Boundary, enabled: Boolean): Book {
+    internal fun directlyPrivate(item:Item) =
+        item.refs.any { Boundary.PRIVATE in policies[it.key].orEmpty() }
+
+    internal fun orphanRules():Set<String> {
+        val used = refs.mapTo(mutableSetOf()) { it.key }
+        // A shortcut depending on an app rule is not its owner.
+        return policies.keys - used - privateApps
+    }
+
+    internal fun forgetOrphan(key:String):Book {
+        require(key in orphanRules())
+        return changeRules(setOf(key),null,false)
+    }
+
+    fun protect(item: Item, rule: Boundary, enabled: Boolean):Book =
+        changeRules(item.refs.mapTo(mutableSetOf()) { it.key },rule,enabled)
+
+    private fun changeRules(keys:Set<String>,rule:Boundary?,enabled:Boolean):Book {
         val updated = policies.toMutableMap()
-        for (ref in item.refs) {
-            val keys = if (ref.kind == Kind.APP && rule == Boundary.PRIVATE)
-                setOf(ref.key,ref.providerKey) else setOf(ref.key)
-            for (key in keys) {
-                val old = updated[key].orEmpty()
-                val flags = if (enabled) old + rule else old - rule
-                if (flags.isEmpty()) updated.remove(key) else updated[key] = flags
+        fun update(key:String,flag:Boundary,on:Boolean) {
+            val old = updated[key].orEmpty()
+            val flags = if (on) old + flag else old - flag
+            if (flags.isEmpty()) updated.remove(key) else updated[key] = flags
+        }
+        for (key in keys) {
+            if (rule == null) updated.remove(key) else update(key,rule,enabled)
+        }
+        if (rule == Boundary.PRIVATE || rule == null) {
+            for (provider in keys.mapNotNull(::appProvider).distinct()) {
+                // Preserve an independent legacy marker when forgetting an unrelated rule.
+                if (!enabled && keys.none { appProvider(it) == provider &&
+                        Boundary.PRIVATE in policies[it].orEmpty() }) continue
+                val stillPrivate = updated.any { (key,rules) ->
+                    Boundary.PRIVATE in rules && appProvider(key) == provider
+                }
+                update(provider,Boundary.PRIVATE,stillPrivate)
             }
         }
         return copy(policies = updated)

@@ -2,14 +2,26 @@ package com.reflect.home
 
 import android.app.KeyguardManager
 
-const val AUTH = 401
+private var nextChallenge = 1000
 
 fun HomeActivity.authenticate() {
+    if (!readyForInput() || authenticated || failed || revision == null) return
     val keyguard = getSystemService(KeyguardManager::class.java)
     @Suppress("DEPRECATION")
-    val request = keyguard.createConfirmDeviceCredentialIntent("REFLECT","Manage private items")
-    if (request == null) message("Set a screen lock in Android Settings first.")
-    else authenticating = external(request,AUTH)
+    val request = runCatching {
+        if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SECURE_LOCK_SCREEN) &&
+            keyguard.isDeviceSecure && !keyguard.isDeviceLocked)
+            keyguard.createConfirmDeviceCredentialIntent("REFLECT","Manage private items") else null
+    }.getOrNull()
+    if (request == null) {
+        message("Unlock your device and check its screen lock in Settings.")
+        return
+    }
+    if (page == Page.WIDGETS) go(Page.HOME)
+    val code = nextChallenge
+    if (!privateAccess.begin(code)) return
+    nextChallenge = if (code == 65534) 1000 else code + 1
+    if (!external(request,code)) privateAccess.cancel()
 }
 
 fun HomeActivity.concealed(item:Item,seat:Int?=null) {
@@ -32,23 +44,28 @@ fun HomeActivity.concealed(item:Item,seat:Int?=null) {
 
 fun HomeActivity.manage() {
     panel("Hidden and private") {
-        note("Hidden removes an item from normal views. Private also requires your device credential. Protection applies inside REFLECT only. Other apps, widgets and the Android chooser have their own controls.")
+        note("Hide removes items from ordinary views. Private masks them inside REFLECT. Unlocking reveals all private items for this visit until you lock them or leave. Storage is local and not separately encrypted.")
         if (!authenticated) option("Unlock private items",true) { authenticate() }
         val restricted = book.items.values.filter { item ->
             exposure(item) !in setOf(Exposure.LOCKED,Exposure.PRIVATE) &&
                 (book.restricted(item,Boundary.HIDDEN) || book.restricted(item,Boundary.PRIVATE))
         }
-        restricted.forEach { item -> option(item.label) { privacy(item) } }
+        restricted.sortedByDescending { book.directlyPrivate(it) }.forEach { item ->
+            val source = if (book.restricted(item,Boundary.PRIVATE) && !book.directlyPrivate(item))
+                " · protected by app" else ""
+            option(item.label + source) { privacy(item) }
+        }
         if (authenticated) {
             option("Lock now") { authenticated=false; go(Page.HOME); reload() }
             // Unreachable policy records must still be removable after deletion or repair.
-            val used = book.refs.flatMap { listOf(it.key,it.providerKey) }.toSet()
-            val orphaned = book.policies.keys - used
+            val orphaned = book.orphanRules()
             if (orphaned.isNotEmpty()) option("Review rules for removed items") {
                 panel("Rules for removed items") {
                     note("Removing a rule can make the item foreground if you add it again.")
                     orphaned.forEach { key ->
-                        option("Forget · $key") { save(book.copy(policies=book.policies-key)) }
+                        option("Forget · $key") {
+                            if (authenticated && key in book.orphanRules()) save(book.forgetOrphan(key))
+                        }
                     }
                 }
             }
@@ -59,22 +76,28 @@ fun HomeActivity.manage() {
 fun HomeActivity.privacy(item:Item) {
     if (exposure(item) in setOf(Exposure.PRIVATE,Exposure.LOCKED)) { concealed(item); return }
     panel(item.label) {
-        note("These rules follow this target throughout REFLECT. Private apps also protect their other activities, shortcuts and widgets. Android and other apps have separate controls.")
+        note("These rules follow the target across saved copies. Private app rules mask all activities and shortcuts of that app in this profile. Private or hidden apps also hide their widgets. Other objects protect only their targets, not the provider or its widgets.")
         for ((rule,label) in listOf(
             Boundary.PRIVATE to "Private",Boundary.HIDDEN to "Hide",Boundary.PAUSE to "Pause before opening"
         )) {
             val enabled = book.restricted(item,rule)
-            val providerProtected = rule == Boundary.PRIVATE && enabled && item.kind != Kind.APP &&
-                item.refs.any { rule in book.policies[it.providerKey].orEmpty() }
-            if (providerProtected) {
-                note("Protected by its app. Manage the app’s privacy first.")
+            if (rule == Boundary.PRIVATE && enabled && !book.directlyPrivate(item)) {
+                note("Protected by another app rule. Turn off Private on the source app or review rules for removed items.")
+                option("Review private items") { manage() }
                 continue
             }
-            option("$label · " + if (enabled) "On" else "Off") {
+            val title = if (rule == Boundary.PRIVATE && enabled) "Turn off Private for this target"
+                else "$label · " + if (enabled) "On" else "Off"
+            option(title) {
                 if (rule == Boundary.PRIVATE && !getSystemService(KeyguardManager::class.java).isDeviceSecure)
                     message("Set a screen lock in Android Settings first.")
                 else if (rule == Boundary.PRIVATE && enabled && !authenticated) authenticate()
-                else save(book.save(item).protect(item,rule,!enabled))
+                else {
+                    val next = book.save(item).protect(item,rule,!enabled)
+                    if (rule == Boundary.PRIVATE && enabled && next.restricted(item,rule))
+                        message("Another private app rule still applies.")
+                    save(next)
+                }
             }
         }
     }
@@ -109,7 +132,7 @@ fun HomeActivity.activate(item:Item,index:Int?=null,ref:Ref?=item.primary,confir
         if (token != epoch) return
         if (slow) { slow=false; render() }
         if (!foreground || current !== revision || exposure(item) != Exposure.VISIBLE ||
-            (ref.kind == Kind.DOCUMENT && !hasWindowFocus()) ||
+            (ref.kind == Kind.DOCUMENT && !surfaceFocused()) ||
             getSystemService(KeyguardManager::class.java).isDeviceLocked) {
             opening = false
             return

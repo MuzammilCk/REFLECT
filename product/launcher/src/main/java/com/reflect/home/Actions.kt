@@ -280,9 +280,7 @@ class Actions(private val activity: Activity) {
         return try {
             if (ref.kind != Kind.CONTACT && ref.action != "open") return failure
             fun external(request:Intent) {
-                if (!authenticated && book.policies.any { (key,rules) ->
-                        key.startsWith("provider/") && Boundary.PRIVATE in rules
-                    }) {
+                if (!authenticated && book.hasPrivateProviders) {
                     // An implicit request must not automatically route into a private app.
                     // Android controls the external, explicitly user-selected chooser.
                     val serial = users?.getSerialNumberForUser(Process.myUserHandle()) ?: error("Profile")
@@ -292,7 +290,7 @@ class Actions(private val activity: Activity) {
                         activity.startActivity(Intent.createChooser(request, "Choose an app outside REFLECT"))
                         return
                     }
-                    check(Boundary.PRIVATE !in book.policies["provider/$serial/${component.packageName}"].orEmpty())
+                    check(!book.privateProvider("provider/$serial/${component.packageName}"))
                     request.component = component
                 }
                 activity.startActivity(request)
