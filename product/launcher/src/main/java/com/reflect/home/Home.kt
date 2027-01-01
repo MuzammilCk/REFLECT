@@ -74,22 +74,19 @@ fun HomeActivity.render() {
         middle(stack(24).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(text("R E F L E C T     /     A R C",14,p.accent,true))
-            addView(text("Choose your Space",31,p.ink,true))
-            addView(text("Each Space remembers its own layout. You can switch at any time.",16,p.muted))
-            Space.entries.forEach { space ->
-                addView(text(if (space==Space.STROKE) "A single sweep and an everyday row" else "Two open banks of personal landmarks",15))
-                addView(chip(space.name,true) { switchTo(space) },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
-            }
+            addView(text("Set up STROKE",31,p.ink,true))
+            addView(text("Six seats along the sweep and three for everyday use.",16,p.muted))
+            addView(chip("Preview starter apps",true) { previewStarter() })
+            addView(chip("Start empty") { save(book.startStroke()) })
             addView(chip("Browse everything") { go(Page.ALL) })
         })
         recovery()
     } else if (page == Page.HOME) {
-        val space = requireNotNull(book.active)
         root.addView(row().apply {
             setPadding(dp(18),dp(8),dp(16),dp(2))
             grow(stack().apply {
                 if (!shape) clockLock(this)
-                addView(text("REFLECT    /    ${space.name}",12,p.accent,true).apply { letterSpacing = .09f })
+                addView(text("REFLECT    /    STROKE",12,p.accent,true).apply { letterSpacing = .09f })
                 addView(TextClock(this@render).apply {
                     format12Hour = "h:mm"
                     format24Hour = "HH:mm"
@@ -119,7 +116,10 @@ fun HomeActivity.render() {
                 })
             }
         })
-        middle(homeField(space))
+        if (revision?.pendingRetirement == true) {
+            root.addView(chip("Layout unchanged on disk · Review") { retirementHelp() })
+        }
+        middle(homeField())
         bar(chip("Everything",true) { go(Page.ALL) },
             chip(if (undo != null) "Undo" else "Add") { undo?.let { save(it) } ?: capture() },
             chip("More") { more() })
@@ -184,7 +184,7 @@ fun HomeActivity.available(ref:Ref?) = when(ref?.kind) {
     else -> true
 }
 
-private fun HomeActivity.homeField(space:Space):View {
+private fun HomeActivity.homeField():View {
     val layout = book.layout
     val items = layout.seats.map { book.items[it] }
     val seats = items.mapIndexed { i,item ->
@@ -202,7 +202,7 @@ private fun HomeActivity.homeField(space:Space):View {
         }
     }
     val token = pageSerial
-    val field = spaceView(this,space,layout.left,seats,colors,shape,{ index ->
+    val field = strokeView(this,layout.left,seats,colors,shape,{ index ->
         if (token == pageSerial && readyForInput()) {
             val item = items[index]
             val from = selected
@@ -234,16 +234,20 @@ private fun HomeActivity.homeField(space:Space):View {
     return field
 }
 
-fun HomeActivity.switchTo(space:Space) {
-    if (space == book.active) { go(Page.HOME); return }
-    fun switch(next:Book) {
-        authenticated = false
-        save(next) { go(Page.HOME); reload() }
+private fun HomeActivity.retirementHelp() {
+    panel("STROKE in memory") {
+        note("Your saved data is intact. The new layout could not be saved. Storage or the configuration may be full. You can still open apps and browse Everything.")
+        option("Retry saving STROKE",true) { readBook() }
+        option("Change default Home") { stock() }
+        option("System settings") { external(Intent(Settings.ACTION_SETTINGS)) }
     }
-    if (space in book.layouts) { switch(book.enter(space)); return }
+}
+
+private fun HomeActivity.previewStarter() {
+    if (book.active != null) return
     val starter = inventory?.apps.orEmpty().filter { book.restrictions(it.ref).isEmpty() }.take(6)
-    panel("Set up ${space.name}") {
-        note("This only sets up the new Space. Your library stays shared.")
+    panel("Starter apps") {
+        if (starter.isEmpty()) note("No starter apps available. You can add apps later.")
         if (starter.isNotEmpty()) {
             note("Editable starter · " + starter.joinToString { it.label })
             option("Use these apps",true) {
@@ -254,10 +258,10 @@ fun HomeActivity.switchTo(space:Space) {
                     next = next.save(item)
                     layout = layout.put(listOf(6,7,8,0,1,2)[i],item.id)
                 }
-                switch(next.enter(space,layout))
+                save(next.startStroke(layout))
             }
         }
-        option("Start empty") { switch(book.enter(space)) }
+        option("Start empty") { save(book.startStroke()) }
     }
 }
 
@@ -265,17 +269,15 @@ fun HomeActivity.more() {
     panel("REFLECT") {
         option("Add to library or Home") { capture() }
         option("Everything · actions and editing") { go(Page.ALL) }
-        option("Widgets") { go(Page.WIDGETS) }
+        if (revision?.pendingRetirement == true) option("Review unsaved layout") { retirementHelp() }
+        else option("Widgets") { go(Page.WIDGETS) }
         undo?.let { option("Undo last edit") { save(it) } }
-        Space.entries.filter { it != book.active }.forEach {
-            option("Switch to ${it.name}") { switchTo(it) }
-        }
         if (book.active != null) option("Hand · " + if (book.layout.left) "Left" else "Right") {
             save(book.edit(book.layout.copy(left = !book.layout.left)),true)
         }
         option("Appearance · ${book.appearance.name.lowercase()}") {
             panel("Appearance") {
-                note("Applies to both Spaces. Your positions stay the same.")
+                note("Your positions stay the same.")
                 Appearance.entries.forEach { style ->
                     option(style.name.lowercase().replaceFirstChar { it.uppercase() },style==book.appearance) {
                         save(book.copy(appearance=style))

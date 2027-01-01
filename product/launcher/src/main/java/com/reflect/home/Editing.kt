@@ -59,7 +59,7 @@ fun HomeActivity.manage() {
 fun HomeActivity.privacy(item:Item) {
     if (exposure(item) in setOf(Exposure.PRIVATE,Exposure.LOCKED)) { concealed(item); return }
     panel(item.label) {
-        note("These rules follow this target in both Spaces. Private apps also protect their other activities, shortcuts and widgets. Android and other apps have separate controls.")
+        note("These rules follow this target throughout REFLECT. Private apps also protect their other activities, shortcuts and widgets. Android and other apps have separate controls.")
         for ((rule,label) in listOf(
             Boundary.PRIVATE to "Private",Boundary.HIDDEN to "Hide",Boundary.PAUSE to "Pause before opening"
         )) {
@@ -165,7 +165,7 @@ private fun HomeActivity.rename(item:Item) {
     panel("Edit everywhere") {
         val name = field("Name",item.label)
         val alias = field("Search aliases",item.alias,512)
-        note("Name in both Spaces")
+        note("Name throughout REFLECT")
         add(name)
         note("Additional search terms")
         add(alias)
@@ -181,10 +181,11 @@ private fun HomeActivity.remove(index:Int) = save(book.edit(book.layout.put(inde
 
 private fun HomeActivity.deletePrompt(item:Item) {
     panel("Delete ${item.label}?") {
-        val places = book.placements(item.id)
+        val archived = book.placementCount(item.id, archived = true)
         val groups = book.items.values.count { item.id in it.members }
-        note("Removes saved information from both Spaces and $groups collections. This does not uninstall apps or delete source files or collection members. No undo.")
-        for ((space,count) in places) note("${space.name} · $count placements")
+        note("Removes saved information from REFLECT and $groups collections. This does not uninstall apps or delete source files or collection members. No undo.")
+        note("Home placements · ${book.placementCount(item.id)}")
+        if (archived > 0) note("Also clears $archived archived placements.")
         option("Delete from REFLECT",true) { save(book.delete(item.id)) }
     }
 }

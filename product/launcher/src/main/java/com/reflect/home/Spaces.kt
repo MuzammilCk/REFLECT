@@ -28,9 +28,8 @@ data class Seat(
     val selected: Boolean
 )
 
-fun spaceView(
+fun strokeView(
     context: Context,
-    space: Space,
     left: Boolean,
     seats: List<Seat>,
     palette: Palette,
@@ -39,11 +38,10 @@ fun spaceView(
     onHold: (Int) -> Unit
 ): View {
     require(seats.size == 9)
-    val stroke = space == Space.STROKE
-    val home = HomeField(context, stroke, left, palette)
+    val home = HomeField(context, left, palette)
     var previous: View? = null
-    seats.forEachIndexed { position, seat ->
-        val button = SeatButton(context, seat, left, palette, editing, !stroke && position == 1)
+    seats.forEach { seat ->
+        val button = SeatButton(context, seat, left, palette, editing)
         button.id = View.generateViewId()
         button.tag = "seat-${seat.index}"
         button.setOnClickListener { onTap(seat.index) }
@@ -73,7 +71,6 @@ private fun View.px(dp: Int) = (dp * resources.displayMetrics.density).roundToIn
 
 private class HomeField(
     context: Context,
-    val stroke: Boolean,
     val leftHand: Boolean,
     val palette: Palette
 ) : ViewGroup(context) {
@@ -96,7 +93,7 @@ private class HomeField(
         } else 0
         field = seatGeometry(
             width, viewport, resources.displayMetrics.density, resources.configuration.fontScale,
-            stroke, leftHand
+            leftHand
         ) { i, w, stacked ->
             (getChildAt(i) as SeatButton).measureSeat(w, stacked)
         }
@@ -115,16 +112,8 @@ private class HomeField(
         val inset = field.seats.minOf { it.x }.toFloat()
         pen.strokeWidth = density
         pen.color = palette.line
-        if (stroke || field.rowsOnly) {
-            canvas.drawLine(inset, y, width - inset, y, pen)
-        } else {
-            val bend = px(9) * if (leftHand) -1f else 1f
-            path.rewind()
-            path.moveTo(inset, y)
-            path.cubicTo(width * .36f, y - bend, width * .64f, y + bend, width - inset, y)
-            canvas.drawPath(path, pen)
-        }
-        if (!stroke || field.rowsOnly) return
+        canvas.drawLine(inset, y, width - inset, y, pen)
+        if (field.rowsOnly) return
 
         // Join successive badge centres behind the icons. Keep both ends inside
         // the sweep so the brush can never extend over the first or last label.
@@ -157,8 +146,7 @@ private class SeatButton(
     seat: Seat,
     private val leftHand: Boolean,
     private val palette: Palette,
-    editing: Boolean,
-    feature: Boolean
+    editing: Boolean
 ) : ViewGroup(context) {
     private val badge = SeatIcon(context, seat, palette)
     private val captions = LinearLayout(context).apply {
@@ -193,7 +181,6 @@ private class SeatButton(
             addState(intArrayOf(android.R.attr.state_selected), tile(palette.document, palette.accent, 2))
             addState(intArrayOf(), when {
                 editing || seat.empty -> tile(palette.surface, palette.line, 1, true)
-                feature -> tile(palette.surface, palette.line, 1)
                 else -> tile(0, 0, 0)
             })
         }

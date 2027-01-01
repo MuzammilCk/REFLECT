@@ -115,7 +115,7 @@ private fun HomeActivity.preview(candidate:Item,dest:Destination,grant:Uri?=null
             return item.copy(label=label)
         }
         if (old != null) {
-            note("Replaces the actions of ${old.label} in both Spaces and all collections.")
+            note("Replaces the actions of ${old.label} everywhere, including collections and archived placements.")
             option("Confirm replacement",true) {
                 edited()?.let {
                     save(book.replace(old,it.copy(id=old.id,alias=old.alias)),grant=grant)

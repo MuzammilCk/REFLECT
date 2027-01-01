@@ -22,7 +22,7 @@ data class Palette(
 private fun rgb(hex:Int) = hex or Color.BLACK
 
 val HomeActivity.colors: Palette get() {
-    val night = when (revision?.book?.appearance) {
+    val night = when (revision?.home?.appearance) {
         Appearance.NIGHT -> true
         Appearance.PAPER -> false
         else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

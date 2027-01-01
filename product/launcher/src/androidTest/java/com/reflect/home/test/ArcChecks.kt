@@ -30,11 +30,11 @@ class ArcChecks : Instrumentation() {
         val result = runCatching {
             storage()
             for (width in listOf(320,360,412)) for (scale in listOf(1f,1.35f,1.7f)) {
-                for (space in Space.entries) for (left in listOf(true,false)) {
-                    stage = "$space width=$width scale=$scale left=$left"
+                for (left in listOf(true,false)) {
+                    stage = "STROKE width=$width scale=$scale left=$left"
                     var error: Throwable? = null
                     runOnMainSync {
-                        error = runCatching { field(width,scale,space,left) }.exceptionOrNull()
+                        error = runCatching { field(width,scale,left) }.exceptionOrNull()
                     }
                     error?.let { throw it }
                     count++
@@ -49,7 +49,7 @@ class ArcChecks : Instrumentation() {
             Bundle().apply { putString("stream","\n$status\n") })
     }
 
-    private fun field(width:Int, scale:Float, space:Space, left:Boolean) {
+    private fun field(width:Int, scale:Float, left:Boolean) {
         val cfg = Configuration(targetContext.resources.configuration).apply {
             fontScale = scale
             screenWidthDp = width
@@ -66,7 +66,7 @@ class ArcChecks : Instrumentation() {
         }
         val taps = mutableListOf<Int>()
         val holds = mutableListOf<Int>()
-        val root = spaceView(context,space,left,seats,palette,false,{ taps.add(it) },{ holds.add(it) }) as ViewGroup
+        val root = strokeView(context,left,seats,palette,false,{ taps.add(it) },{ holds.add(it) }) as ViewGroup
         root.measure(View.MeasureSpec.makeMeasureSpec((width*density).roundToInt(),View.MeasureSpec.EXACTLY),
             View.MeasureSpec.UNSPECIFIED)
         root.layout(0,0,root.measuredWidth,root.measuredHeight)
@@ -104,16 +104,21 @@ class ArcChecks : Instrumentation() {
             val committed = Store(sandbox).use { store ->
                 val initial = store.load()
                 val item = Item("Reading", listOf(Ref(Kind.LINK,"https://example.invalid/")))
-                val first = initial.book.enter(Space.STROKE,Layout().put(1,item.id)).save(item)
+                val first = initial.book.startStroke(Layout().put(1,item.id)).save(item)
                 val a = store.commit(initial,first)
                 check(runCatching { store.commit(initial,Book()) }.isFailure)
-                val b = first.enter(Space.CURRENT,Layout(left=true).put(6,item.id))
+                val legacy = first.copy(active=Space.CURRENT,
+                    layouts=first.layouts + (Space.CURRENT to Layout(left=true).put(6,item.id)))
                 val db = store.writableDatabase
+                db.execSQL("UPDATE configuration SET bytes=? WHERE part=0",arrayOf(Codec.encode(legacy)))
                 db.execSQL("CREATE TRIGGER fail BEFORE INSERT ON configuration BEGIN SELECT RAISE(ABORT,'fixture'); END")
-                check(runCatching { store.commit(a,b) }.isFailure)
-                check(store.load()==a)
+                val pending = store.openHome { error("cleanup during retirement") }
+                check(pending.number==a.number && pending.pendingRetirement && pending.home.layout==first.layout)
+                check(store.load().book==legacy)
                 db.execSQL("DROP TRIGGER fail")
-                store.commit(a,b)
+                store.openHome { error("cleanup during retirement") }.also {
+                    check(it.book==legacy.startStroke() && it.number==a.number+1)
+                }
             }
             Store(sandbox).use { check(it.load()==committed) }
         } finally {

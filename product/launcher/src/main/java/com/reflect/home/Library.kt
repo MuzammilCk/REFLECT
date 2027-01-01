@@ -130,7 +130,7 @@ fun HomeActivity.membership(group:Item) {
     val selected = group.members.toMutableSet()
     val candidates = everything().filter { it.kind != Kind.COLLECTION }
     panel("Members · ${group.label}") {
-        note("Your changes apply in both Spaces.")
+        note("Your changes apply everywhere this collection appears.")
         option("Save members",true) {
             var next = book
             candidates.forEach { if (it.id in selected) next = next.save(it) }

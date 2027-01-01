@@ -10,22 +10,24 @@ private fun layouts() {
     val app = Item("Camera",listOf(Ref(Kind.APP,"camera/camera.Lens","camera",7)),alias="Lens")
     val pdf = Item("Reading",listOf(Ref(Kind.DOCUMENT,"content://test/document/id")))
     val collection = Item("Weekend",emptyList(),members=listOf(pdf.id))
-    val initial = Book().save(app).save(pdf).save(collection).enter(Space.STROKE)
+    val initial = Book().save(app).save(pdf).save(collection).startStroke()
     val stroke = initial.edit(Layout(left = true).put(0,pdf.id).put(1,collection.id).put(7,app.id))
-    val other = roundTrip(stroke.enter(Space.CURRENT))
-    check(other.layout.seats.all { it==null } && !other.layout.left)
-    val both = other.edit(other.layout.put(4,pdf.id).put(0,app.id).swap(4,7))
-    val back = roundTrip(both.enter(Space.STROKE,Layout()).copy(appearance=Appearance.NIGHT))
-    check(back.layout == stroke.layout && back.enter(Space.CURRENT).layout == both.layout)
-    check(back.placements(pdf.id).values.sum()==2 && app.matches("LenS"))
+    val archive = Layout().put(7,pdf.id).put(0,app.id)
+    val legacy = roundTrip(stroke.copy(active = Space.CURRENT, layouts = stroke.layouts + (Space.CURRENT to archive)))
+    rejected { legacy.edit(Layout()) }
+    check(!legacy.sameHomeTargets(emptySet(),emptySet()) { true })
+    val back = roundTrip(legacy.startStroke().copy(appearance=Appearance.NIGHT))
+    check(back.layout == stroke.layout && back.layouts[Space.CURRENT] == archive)
+    check(back.placementCount(pdf.id)==1 && back.placementCount(pdf.id,true)==1 && app.matches("LenS"))
     val rename = roundTrip(back.save(pdf.copy(label="Story")))
     check(rename.items.getValue(collection.id).members.single()==pdf.id)
-    check(rename.enter(Space.CURRENT).items[rename.enter(Space.CURRENT).layout.seats[7]]?.label=="Story")
+    check(rename.items[archive.seats[7]]?.label=="Story")
     val remove = roundTrip(rename.edit(rename.layout.put(0,null)))
-    check(pdf.id in remove.items && remove.placements(pdf.id)==mapOf(Space.CURRENT to 1))
+    check(pdf.id in remove.items && remove.placementCount(pdf.id)==0 && remove.layouts[Space.CURRENT]==archive)
     check(roundTrip(remove.delete(collection.id)).items.containsKey(pdf.id))
     val deleted = roundTrip(rename.delete(pdf.id))
-    check(deleted.items.getValue(collection.id).members.isEmpty() && deleted.placements(pdf.id).isEmpty())
+    check(deleted.items.getValue(collection.id).members.isEmpty())
+    check(deleted.placementCount(pdf.id)==0 && deleted.placementCount(pdf.id,true)==0)
     check(deleted.layout.seats[7] == app.id)
     rejected { roundTrip(rename.edit(rename.layout.put(2,"missing"))) }
     rejected { roundTrip(rename.save(collection.copy(members=listOf(collection.id)))) }
@@ -40,7 +42,7 @@ private fun layouts() {
     rejected { Codec.decode(MessageDigest.getInstance("SHA-256").digest(future)+future) }
     val many = (1..1500).map { Item("Item $it",listOf(Ref(Kind.LINK,"https://example.invalid/$it"))) }
     roundTrip(Book(items=many.associateBy { it.id }))
-    println("PASS · configuration, independent Spaces, membership, editing, invalid data and restart")
+    println("PASS · configuration, STROKE and archived placements, membership, editing, invalid data and restart")
 }
 
 private fun privacy() {
@@ -90,24 +92,36 @@ private fun widgetChecks() {
     val dir = Files.createTempDirectory("reflect-synthetic").toFile()
     try {
         val state = WidgetState(dir)
-        val slot = WidgetSlot(1,WidgetKey("provider","Widget",3))
+        val key = WidgetKey("provider","Widget",3)
         val released = mutableListOf<Int>()
-        state.reserve(slot)
-        rejected { state.reserve(slot) }
-        check(state.reconcile(intArrayOf(1,2),slot,released::add)==listOf(slot))
-        check(released==listOf(2))
+        val existing = intArrayOf(1,2)
+        rejected { state.reconcile(existing,null,released::add) }
+        var allocated = false
+        rejected { state.reserve(key,existing) { allocated=true; 3 } }
+        check(!allocated && released.isEmpty() && !dir.resolve("widgets").exists())
+        val slot = state.reserve(key,intArrayOf()) { 1 }
+        rejected { state.reserve(key,intArrayOf(1)) { 1 } }
+        rejected { state.reconcile(existing,slot,released::add) }
+        check(released.isEmpty() && state.reconcile(intArrayOf(1),slot,released::add)==listOf(slot))
         val saved = slot.copy(pending=false)
         state.change(slot,saved)
-        rejected { state.change(slot,null) }
+        rejected { state.change(slot,saved) }
         val resized = saved.copy(width=120,height=240)
         state.change(saved,resized)
-        state.reserve(slot.copy(id=3))
+        state.reserve(key,intArrayOf(1)) { 3 }
+        val before = dir.resolve("widgets").readBytes()
+        rejected { state.reconcile(intArrayOf(1,2,3),null,released::add) }
+        check(released.isEmpty() && before.contentEquals(dir.resolve("widgets").readBytes()))
+        rejected { state.reconcile(intArrayOf(1,3),null) { error("release failed") } }
         check(WidgetState(dir).reconcile(intArrayOf(3),null,released::add)==listOf(resized))
-        check(released.last()==3)
-        state.change(resized,null)
+        check(released==listOf(3))
+        state.change(resized,resized.copy(pending=true))
         check(state.reconcile(intArrayOf(1),null,released::add).isEmpty())
+        check(released==listOf(3,1))
+        rejected { state.reconcile(existing,null,released::add) }
         dir.resolve("widgets").writeBytes(byteArrayOf(0,0,0,9))
-        rejected { state.reconcile(intArrayOf(),null,released::add) }
+        rejected { state.reconcile(existing,null,released::add) }
+        check(released==listOf(3,1))
     } finally {
         dir.resolve("widgets").delete()
         dir.resolve("widgets.new").delete()
@@ -143,7 +157,7 @@ private fun appResources() {
 private fun resumeAndRepair() {
     val app = Ref(Kind.APP,"a/a.Main","a",2)
     val item = Item("A", listOf(app))
-    val book = Book().save(item).enter(Space.CURRENT,Layout().put(1,item.id))
+    val book = Book().save(item).startStroke(Layout().put(1,item.id))
     val profiles = setOf(2L)
     check(book.sameHomeTargets(profiles,profiles) { it == app })
     check(!book.sameHomeTargets(profiles,profiles) { false })
@@ -216,5 +230,5 @@ fun main() {
     actions()
     widgetChecks()
     geometryChecks()
-    println("PASS · 12000 synthetic layouts across scale, size, hand and content")
+    println("PASS · 6000 synthetic layouts across scale, size, hand and content")
 }

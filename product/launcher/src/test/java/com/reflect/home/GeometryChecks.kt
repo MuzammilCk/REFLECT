@@ -9,14 +9,14 @@ fun geometryChecks() {
         for (dp in listOf(240, 309, 310, 320, 360, 412, 600, 900)) {
             val width = px(dp)
             for (scale in listOf(1f, 1.29f, 1.35f, 1.7f, 2f)) {
-                for (stroke in listOf(true, false)) for (tall in -1..8) {
+                for (tall in -1..8) {
                     val rows = dp < 310 || scale >= 1.30f
                     fun measure(i: Int) = if (i == tall) px(185) else px(48)
                     fun solve(left: Boolean, viewport: Int): Field {
                         var count = 0
-                        val result = seatGeometry(width, viewport, density, scale, stroke, left) { i, w, stacked ->
+                        val result = seatGeometry(width, viewport, density, scale, left) { i, w, stacked ->
                             check(i == count++)
-                            check(stacked == (!rows && (!stroke || i >= 6)))
+                            check(stacked == (!rows && i >= 6))
                             check(w >= px(if (stacked) 82 else 145))
                             measure(i)
                         }
@@ -26,7 +26,7 @@ fun geometryChecks() {
                             check(b.x >= px(15) && b.x + b.width <= width - px(15))
                             check(b.y >= 0 && b.y + b.height <= result.height)
                             check(b.width >= px(48) && b.height >= measure(i))
-                            if (i < (if (stroke) 6 else 4)) check(b.y + b.height < result.divider)
+                            if (i < 6) check(b.y + b.height < result.divider)
                             else check(b.y > result.divider)
                             for (j in 0 until i) {
                                 val other = result.seats[j]
@@ -49,13 +49,9 @@ fun geometryChecks() {
                     }
                     when {
                         rows -> check(b.all { it.x == b.first().x && it.width == b.first().width })
-                        stroke -> {
+                        else -> {
                             check(b.take(6).zipWithNext().all { (a, c) -> a.x > c.x && a.y < c.y })
                             check(b.takeLast(3).all { it.y == b.last().y })
-                        }
-                        else -> {
-                            check(b[0].x > b[1].x && b[0].y < b[1].y)
-                            check(b[6].y < b[4].y && b[6].y > b[7].y && b[7].y > b[8].y)
                         }
                     }
                 }

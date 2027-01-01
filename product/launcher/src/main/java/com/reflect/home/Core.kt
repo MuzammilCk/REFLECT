@@ -2,6 +2,7 @@ package com.reflect.home
 
 import java.util.UUID
 
+// v1 wire names. CURRENT is a read-only archive key, never a navigation choice.
 enum class Space { STROKE, CURRENT }
 enum class Kind { APP, SHORTCUT, CONTACT, DOCUMENT, LINK, PLACE, MEDIA, COLLECTION }
 enum class Appearance { PAPER, NIGHT, SYSTEM }
@@ -71,7 +72,7 @@ data class Book(
     val appearance: Appearance = Appearance.SYSTEM,
     val policies: Map<String, Set<Boundary>> = emptyMap()
 ) {
-    val layout get() = layouts.getValue(requireNotNull(active))
+    val layout get() = layouts.getValue(Space.STROKE)
     val refs get() = items.values.flatMap { it.refs }
 
     fun validate(): Book {
@@ -100,12 +101,18 @@ data class Book(
     }
 
     fun save(item: Item) = copy(items = items + (item.id to item))
-    fun edit(l: Layout) = copy(layouts = layouts + (requireNotNull(active) to l))
-    fun enter(space: Space, starter: Layout = Layout()): Book =
-        copy(active = space, layouts = if (space in layouts) layouts else layouts + (space to starter))
+    fun edit(l: Layout): Book {
+        check(active == Space.STROKE)
+        return copy(layouts = layouts + (Space.STROKE to l))
+    }
 
-    fun placements(id: String): Map<Space, Int> =
-        layouts.mapValues { (_,l) -> l.seats.count { it == id } }.filterValues { it > 0 }
+    fun startStroke(starter: Layout = Layout()): Book = copy(
+        active = Space.STROKE,
+        layouts = if (Space.STROKE in layouts) layouts else layouts + (Space.STROKE to starter)
+    )
+
+    fun placementCount(id: String, archived: Boolean = false) =
+        layouts[if (archived) Space.CURRENT else Space.STROKE]?.seats?.count { it == id } ?: 0
 
     fun delete(id: String): Book = copy(
         items = (items - id).mapValues { (_,v) -> v.copy(members = v.members - id) },
@@ -159,7 +166,7 @@ fun canShowContent(busy:Boolean, slow:Boolean, failed:Boolean, stored:Boolean, s
 internal fun Book.sameHomeTargets(
     previousProfiles:Set<Long>, profiles:Set<Long>, unchangedIcon:(Ref)->Boolean
 ):Boolean {
-    if (active == null || previousProfiles != profiles) return false
+    if (active != Space.STROKE || previousProfiles != profiles) return false
     return layout.seats.all { id ->
         val item = items[id] ?: return@all id == null
         if (exposure(item,profiles) != Exposure.VISIBLE) return@all true

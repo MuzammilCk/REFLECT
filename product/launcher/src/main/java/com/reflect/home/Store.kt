@@ -5,7 +5,12 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-data class Revision(val number: Long, val book: Book)
+data class Revision(val number: Long, val book: Book) {
+    // Keep the exact disk image for compare-and-set. Only expose STROKE to the UI,
+    // including when the v1 payload has no room for another layout.
+    val home = if (book.active == Space.CURRENT) book.startStroke() else book
+    val pendingRetirement get() = home !== book
+}
 
 // Calls are serialized on the application worker. Split rows below the Android cursor window limit.
 class Store(context:Context) : SQLiteOpenHelper(context, "arc.db", null, 1,
@@ -42,7 +47,29 @@ class Store(context:Context) : SQLiteOpenHelper(context, "arc.db", null, 1,
         return Revision(rev,Codec.decode(data.toByteArray()))
     }
 
+    // No grant cleanup, shortcut reconciliation or widget work while transitioning.
+    // On failure, re-read rather than guessing which side of COMMIT survived.
+    fun openHome(onStable:(Book)->Unit):Revision {
+        val before = load()
+        if (!before.pendingRetirement) {
+            onStable(before.book)
+            return before
+        }
+        return try {
+            commit(before,before.home)
+        } catch (_:Exception) {
+            load()
+        }
+    }
+
     fun commit(before:Revision,book:Book):Revision {
+        check(book.active != Space.CURRENT)
+        // Only explicit global object deletion may vacate an archived seat.
+        val archive = before.book.layouts[Space.CURRENT]
+        check(book.layouts[Space.CURRENT] == archive?.copy(
+            seats = archive.seats.map { id -> id?.takeIf { it in book.items } }
+        ))
+        check(before.number < Long.MAX_VALUE)
         val db = writableDatabase
         val next = Revision(before.number+1,book)
         db.beginTransaction()

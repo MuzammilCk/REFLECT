@@ -27,7 +27,7 @@ class HomeActivity : Activity() {
     internal val widgets by lazy { Widgets(this,{ if (foreground && page == Page.WIDGETS) render() },::message) }
     private val store by lazy { Store(applicationContext) }
     var revision: Revision? = null
-    val book get() = requireNotNull(revision).book
+    val book get() = requireNotNull(revision).home
     var inventory:Inventory? = null
     var page = Page.HOME
     var collection:String? = null
@@ -248,17 +248,27 @@ class HomeActivity : Activity() {
     }
 
     fun readBook() {
+        if (revision != null || failed) {
+            interrupt()
+            pendingPick = null
+            authenticating = false
+            page = Page.HOME
+            scan++
+            inventory = null
+            dropResources()
+        }
         busy = true
         failed = false
         if (foreground) render()
         writer.execute {
-            val state = try { store.load() } catch (_:Exception) { null }
-            if (state != null) {
-                releaseUnused(state.book)
-                if (state.book.refs.any { it.kind == Kind.SHORTCUT }) {
-                    runCatching { actions.reconcilePins(state.book.refs) }
+            val state = try {
+                store.openHome { stable ->
+                    releaseUnused(stable)
+                    if (stable.refs.any { it.kind == Kind.SHORTCUT }) {
+                        runCatching { actions.reconcilePins(stable.refs) }
+                    }
                 }
-            }
+            } catch (_:Exception) { null }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 revision = state
@@ -307,7 +317,7 @@ class HomeActivity : Activity() {
             } catch (_:Exception) { null }
             if (result != null) releaseUnused(next)
             val shortcutsChanged = result != null && next.refs.filter { it.kind == Kind.SHORTCUT } !=
-                old.book.refs.filter { it.kind == Kind.SHORTCUT }
+                old.home.refs.filter { it.kind == Kind.SHORTCUT }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 busy = false
@@ -318,8 +328,8 @@ class HomeActivity : Activity() {
                     return@runOnUiThread
                 }
                 revision = result
-                undo = if (reversible && foreground && started == epoch) old.book else null
-                if (old.book.policies != next.policies) {
+                undo = if (reversible && foreground && started == epoch) old.home else null
+                if (old.home.policies != next.policies) {
                     authenticated = false
                     dropResources()
                     inventory = null
@@ -347,7 +357,7 @@ class HomeActivity : Activity() {
         val reveal = authenticated
         val previous = resourcesByApp
         val next = mutableMapOf<String,AppResource>()
-        worker({ actions.inventory(previous,next,current.book,reveal) }) { fresh ->
+        worker({ actions.inventory(previous,next,current.home,reveal) }) { fresh ->
             if (!foreground || request != scan || busy) return@worker
             if (current !== revision || reveal != authenticated) { reload(); return@worker }
             // Commit the worker's resources only alongside its accepted scan.
@@ -359,7 +369,7 @@ class HomeActivity : Activity() {
             val layers = homeLayers
             if (layers != null && layers.waiting && layers.revision === current &&
                 page == Page.HOME && !authenticated && !shape && !failed && undo == null &&
-                fresh != null && current.book.sameHomeTargets(layers.profiles,fresh.unlocked) { ref ->
+                fresh != null && current.home.sameHomeTargets(layers.profiles,fresh.unlocked) { ref ->
                     icons.get(ref.key) != null && resourcesByApp[ref.key] != null
                 }) {
                 layers.showHome(true)

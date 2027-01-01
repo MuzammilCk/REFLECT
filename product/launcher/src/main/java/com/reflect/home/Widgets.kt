@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** This host belongs to the installation, never to an individual Space or arrangement. */
+/** This host belongs to the installation. */
 class Widgets(
     private val activity: Activity,
     private val refresh: () -> Unit,
@@ -249,8 +249,7 @@ class Widgets(
         choices = null
         work({
             check(key(info) == provider.key)
-            val slot = WidgetSlot(host.allocateAppWidgetId(), provider.key)
-            ledger.reserve(slot)
+            val slot = ledger.reserve(provider.key, host.appWidgetIds, host::allocateAppWidgetId)
             val bound = manager.bindAppWidgetIdIfAllowed(slot.id, info.profile, info.provider, Bundle())
             slot to bound
         }) { (slot, bound) ->
@@ -299,9 +298,10 @@ class Widgets(
     private fun change(slot: WidgetSlot, updated: WidgetSlot?) {
         if (!slot.key.permitted()) return cancel()
         work({
-            ledger.change(slot, updated)
-            // Release only after the removal is durable. Reconciliation retries failures.
-            if (updated == null) host.deleteAppWidgetId(slot.id)
+            // Keep a durable pending record until the authorized removal succeeds.
+            // Reconciliation can retry it without guessing about unknown IDs.
+            ledger.change(slot, updated ?: slot.copy(pending = true))
+            if (updated == null) reconcile(null)
         }) { load() }
     }
 
@@ -350,7 +350,7 @@ class Widgets(
         when {
             !visible || busy || waiting != null -> note("Loading widgets…")
             failed -> {
-                note("Couldn’t update widgets. Check storage or try again.")
+                note("Couldn’t verify or update widgets. Check storage and retry. Keep existing widget data.")
                 button("Retry", true) { load() }
             }
             providers != null -> {
@@ -363,14 +363,14 @@ class Widgets(
                 }
             }
             else -> {
-                note("Shared across STROKE and CURRENT. Widgets can display content and open actions from their apps.")
+                note("Widgets can display content and open actions from their apps.")
                 button("Add widget", true) { pick() }
                 for (slot in slots) {
                     if (!slot.key.permitted()) continue
                     val provider = bound[slot.id]
                     note(provider?.label ?: "Widget unavailable", true)
                     if (removing == slot.id) {
-                        note("Remove this widget from both Spaces? Its app stays installed.")
+                        note("Remove this widget from REFLECT? Its app stays installed.")
                         button("Confirm removal", true) { change(slot, null) }
                         button("Cancel") { removing = null; refresh() }
                         continue
