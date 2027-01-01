@@ -139,7 +139,8 @@ data class Book(
         key in privateApps || Boundary.PRIVATE in policies[key].orEmpty()
 
     internal fun widgetAllowed(pkg:String,serial:Long) =
-        !privateProvider("provider/$serial/$pkg") && policies.none { (key,rules) ->
+        policies["provider/$serial/$pkg"].isNullOrEmpty() &&
+            !privateProvider("provider/$serial/$pkg") && policies.none { (key,rules) ->
             key.startsWith("app/$serial/$pkg/") && Boundary.HIDDEN in rules
         }
 

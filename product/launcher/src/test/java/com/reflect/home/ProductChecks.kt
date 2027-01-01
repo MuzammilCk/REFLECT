@@ -297,6 +297,8 @@ private fun accessAndLock() {
     check(!auth.consume(true,true))
     for (revealed in listOf(false,true)) for (widgets in listOf(false,true))
         check(needsSecureSurface(revealed,widgets) == (revealed || widgets))
+    check(!securePanel(true,false) && securePanel(true,true))
+    check(securePanel(false,false) && securePanel(false,true))
     val conn = LockConnection<Any>()
     val a = Any()
     val b = Any()

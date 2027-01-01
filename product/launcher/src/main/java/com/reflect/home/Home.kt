@@ -277,7 +277,7 @@ private fun HomeActivity.previewStarter() {
 }
 
 fun HomeActivity.more() {
-    panel("REFLECT") {
+    panel("REFLECT",publicMenu = true) {
         option("Add to library or Home") { capture() }
         option("Everything · actions and editing") { go(Page.ALL) }
         if (revision?.pendingRetirement == true) option("Review unsaved layout") { retirementHelp() }
@@ -287,7 +287,7 @@ fun HomeActivity.more() {
             save(book.edit(book.layout.copy(left = !book.layout.left)),true)
         }
         option("Appearance · ${book.appearance.name.lowercase()}") {
-            panel("Appearance") {
+            panel("Appearance",publicMenu = true) {
                 note("Your positions stay the same.")
                 Appearance.entries.forEach { style ->
                     option(style.name.lowercase().replaceFirstChar { it.uppercase() },style==book.appearance) {

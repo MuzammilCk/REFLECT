@@ -36,3 +36,6 @@ internal class PrivateAccess {
 }
 
 internal fun needsSecureSurface(authenticated:Boolean,widgets:Boolean) = authenticated || widgets
+
+// Only static navigation menus may opt out, never over a protected parent.
+internal fun securePanel(publicMenu:Boolean,protectedParent:Boolean) = !publicMenu || protectedParent

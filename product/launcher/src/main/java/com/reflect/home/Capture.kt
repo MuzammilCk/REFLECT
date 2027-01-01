@@ -11,7 +11,8 @@ private const val PERSON = 410
 private const val FILE = 411
 
 fun HomeActivity.capture(dest:Destination=Destination()) {
-    panel(if (dest.replace == null) "Add to REFLECT" else "Choose a new target") {
+    panel(if (dest.replace == null) "Add to REFLECT" else "Choose a new target",
+        publicMenu = dest == Destination()) {
         option("Installed app") { chooseEntry(dest,false) }
         option("Published shortcut") { chooseEntry(dest,true) }
         option("Person · choose a number") {

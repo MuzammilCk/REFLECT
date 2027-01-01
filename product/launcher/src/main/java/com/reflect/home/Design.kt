@@ -116,8 +116,11 @@ fun HomeActivity.dismissPanel() {
     panel = null
 }
 
-fun HomeActivity.panel(title:String,content:Panel.()->Unit) {
+fun HomeActivity.panel(title:String,publicMenu:Boolean = false,content:Panel.()->Unit) {
     if (!readyForInput()) return
+    val secure = WindowManager.LayoutParams.FLAG_SECURE
+    val protectedParent = needsSecureSurface(authenticated,page == Page.WIDGETS) ||
+        protectedSurface != null || ((panel?.window?.attributes?.flags ?: 0) and secure) != 0
     privateAccess.cancel()
     dismissPanel()
     val dialog = object : Dialog(this) {
@@ -147,8 +150,8 @@ fun HomeActivity.panel(title:String,content:Panel.()->Unit) {
         }
     }
     dialog.setOnDismissListener { if (panel === dialog) panel = null }
-    dialog.window?.apply {
-        addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    requireNotNull(dialog.window).apply {
+        if (securePanel(publicMenu,protectedParent)) addFlags(secure)
         setBackgroundDrawable(rounded(colors.surface,24))
         setGravity(Gravity.BOTTOM)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
