@@ -2,13 +2,32 @@
 
 ## Active work · sole authorization record
 
+**1 January 2027 · Post-Stage-1 corrections authorized.** Founder accepted local Stage 1. Audit and correct Home readiness, recovery controls, software lock, Add/Undo, Everything and capture protection. After independent verification the founder authorizes supervised pre-experiment C12 validation, private checkpoint, in-place update and non-destructive migration only. Verify stock recovery, safe wake, signer and data before updating. Preserve data, restore stock and stop product after testing. No activation, permission grant, destructive operation, power button, reboot, OEM workaround, Stage 2, release or push.
+
 **1 January 2027 · RCL-001 Stage 1 complete locally.** The founder authorized production source changes, local builds, regression tests and independent verification for [CURRENT retirement](build005/PLAN.md#2-stage-1--current-retirement), oversized configuration recovery and widget ownership safeguards. STROKE is the sole active spatial experience. Preserve legacy layouts, shared records, privacy, resources, historical design references and the reviewed rollback APK.
 
-**Boundary.** No Stage 2 customization, installation, device operation, real migration, destructive operation, new grant, release or push. The two-Space candidate remains installed per prior evidence. Daily-driver acceptance stays **HOLD** pending [open evidence](build005/PLAN.md#7-evidence-limitations-and-decisions). The [register amendment](design/03_Design_Decision_Register_v4.md) and [design brief](context.md#build-005-engineering-brief-for-the-design-team) preserve the approved roadmap.
+**Pre-session status.** The two-Space candidate remains installed per prior evidence. Daily-driver acceptance stays **HOLD** pending [open evidence](build005/PLAN.md#7-evidence-limitations-and-decisions). The [register amendment](design/03_Design_Decision_Register_v4.md) and [design brief](context.md#build-005-engineering-brief-for-the-design-team) preserve the approved roadmap.
 
 **Build 004 complete. Experiment 001 READY, NOT STARTED.** No dates approved. Only separate explicit owner approval naming a future Asia/Kolkata midnight permits supervised setup and the verified private checkpoint under [spec §7.3](spec.md#73-collection-and-recovery-protocol). All Build 005 activity is development only. Before setup ensure product and test packages are absent from the study environment with owner-approved cleanup. Reconcile the catalogue. Apply §7.3 to exclude pre-cut and straddling targets, start with empty history and ignore every prior event originally before S, including later imports. No automatic start, trial or personal-data scoring.
 
 Build 005 aims to deliver the first complete personal daily driver with early explicit preference control. The [provisional Experiment 002 gate](context.md#after-build-005--provisional-experiment-002) evaluates live benefit before expanding into exploratory stages 4–7. No later study, sensor or intelligence mechanism is authorized.
+
+## Post-Stage-1 usability · 1 January 2027
+
+Lead Codex audited `a91b9e1`, implemented `9e1ddee` and corrected review findings in `be5c1f9`. [Validation and recovery](build005/PLAN.md#8-delivered-candidate-and-supervised-validation) apply.
+
+| Finding at audit | Disposition |
+|---|---|
+| Home partly resolved | Warm reuse was behind a loading cover. Render committed, masked STROKE before discovery. Reuse only a safe local tree. Recheck profile, launcher component and suspension before early app dispatch. Other targets wait for discovery. |
+| Navigation confirmed unresolved | Loading and failure used Settings in the navigation row. Keep positions and reveal exits through More. |
+| Optional lock already implemented | Preserve clock gesture and force-lock-only policy. During discovery check admin and credential directly and explain inactivity. Prior active test applies only to the earlier APK. |
+| Add/Undo confirmed unresolved | Fixed Add and separate Undo above the field. Picker distinguishes discovery from an empty inventory. |
+| Everything confirmed unresolved | Previous compiled adapter created a row and two buttons per bind, checked availability twice and ignored the offered view. Rebind with icon and target guards. Mark the first nonblank match. Require a fully visible, current, stationary result and explicit Enter or Go through existing access and confirmation checks. |
+| Selective capture confirmed unresolved | Retain global secure activity and dialogs. The same window hosts sensitive objects, authenticated views and widgets. Safe transition and Recents isolation cannot be guaranteed by switching flags per page. |
+
+- Product debug 5/005, 3,103,941 bytes, SHA-256 `81ec4a6aa95ac1eacd2a6f8cdbc38f3047da773464c4509baf91ba59713200f4`. Runner unchanged from Stage 1. Private byte-verified archive `~/.cache/reflect-build005/be5c1f9/`. Offline `product/check.sh` passed both builds, 12 host groups and compiled policy. Lint 0 errors, 6 warnings. Signer, compiled manifest, resource table and lock policy match `95928ef`. No new permissions or dependencies.
+
+- Independent read-only `usability_review` held `9e1ddee` for silent lock requests during discovery, false empty Add results and partially clipped keyboard targets. The verifier rechecked all three fixes in `be5c1f9`, both APK identities, signer, manifest, policy, lint report and §8, reran nine compiled ProductChecks groups and recommended GO for supervised stock-first validation only. Lead separately exercised the private checkpoint comparison on synthetic SQLite copies. It accepted unchanged STROKE and expected CURRENT retirement, and rejected a missing archive.
 
 ## Stage 1 · local verification
 

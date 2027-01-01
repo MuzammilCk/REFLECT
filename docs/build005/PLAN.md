@@ -134,6 +134,14 @@ See the [design brief](../context.md#build-005-engineering-brief-for-the-design-
 
 ## 8. Delivered candidate and supervised validation
 
+### Post-Stage-1 usability check
+
+Use [STATE](../STATE.md) for the authorized candidate and result. The founder authorized one supervised in-place C12 update after independent review. Apply §2 and the recovery sequence below with these changes.
+
+- Start on verified stock. Explain inactive CURRENT and verify the private checkpoint, ledger, host, signer, admin state, hashes and stopped processes before replacement. Keep the runner off this populated phone. Compare the entire decoded book and revision before and after first open against the expected STROKE selection only. Check unchanged widget ownership. Stop on disagreement.
+- Exercise normal returns and recovery via **More**. Loading keeps the Home navigation positions and disables unavailable actions. Verify both Settings exits before any owner-selected Home role. Check STROKE only, masking, optional lock status without activation, fixed **Add** and separate **Undo last edit** after a reversible hand change. Restore the original hand and verify the book. Compare ordinary returns when practical, separating Activity timing, frame cost and perceived readiness.
+- Scroll Everything in both directions, filter, reject blank and unmatched Enter, then test an explicitly marked safe top result. Retain global secure windows across views, dialogs, widgets and Recents. No captures or new permissions. Restore and verify stock, stop product and preserve both installations and all data. No automatic daily use or study transition.
+
 **Historical two-Space validation candidate through 95928ef.** The following controls, counts and approvals describe that binary and closed sessions. Recovery safeguards still apply. No physical steps are authorized by Stage 1. The historical count of 36 applies only to the previous runner. Use §2 for the future Stage 1 count and checkpoint requirements. The isolated Gradle root is [product](../../product/) and the application is `com.reflect.home` (5/005, Android 11+). Build from the repository root with `product/check.sh` using the cached toolchain recorded in STATE. It targets only the product build. A debug signature is for supervised validation only. Keep the separate test APK off normal installations. No schema predecessor exists. There is no collector or prototype data migration.
 
 ### First use on the reviewed binary
