@@ -1,6 +1,6 @@
 # REFLECT — agent rules and orchestration
 
-Read `STATE.md` first, then the relevant sections of `spec.md` and `context.md`. `STATE.md` alone authorizes the active build and gate; `spec.md` defines requirements, not authorization. Context is reference material. The owner resolves conflicts and authorizes stage transitions.
+Read `docs/STATE.md` first, then the relevant sections of `docs/spec.md` and `docs/context.md`. STATE records the active build and gate. A specification or handoff grants no authorization. The owner resolves conflicts and authorizes stage transitions.
 
 ## Non-negotiable rules
 
@@ -21,6 +21,20 @@ The owner controls build transitions, scientific amendments, supervised device w
 - Preserve the reviewed Build 004 Android tree, APK digest, export contract and v2 list. Run Lab in its own Python environment with generated data. Never place a real export in a checkout, test, report, design brief or external agent session. Keep scientific outcomes hidden until the authorized quality and analysis gates.
 - Develop approved product slices separately from the collector with a distinct application ID, storage and build outputs. Never update the collector with a product APK, add a product Home to the study device during observation, or share its database. For RCL-001 follow the [register amendment](docs/design/03_Design_Decision_Register_v4.md) and [active gate](docs/STATE.md). STROKE is the sole spatial foundation. Preserve legacy CURRENT data and the reviewed rollback artifact. A design objective alone never authorizes production edits, a build or migration.
 - The independent Innovation Lab may explore interactions and visual direction in parallel. The founder decides the experience. The lead assesses feasibility and implements only authorized work. Treat illustrative screens as proposals. Share non-sensitive constraints, decisions and synthetic scenarios only. Keep the brief in context and the current handoff in STATE.
+
+### Freebuff validation handoffs
+
+Codex owns production code, automated engineering tests, builds, independent candidate review, evidence review and defect correction. Freebuff independently handles routine installation, ADB, founder-guided physical checks and benchmarking. Freebuff returns evidence without editing production, rebuilding, changing gates or updating shared state. The founder controls device sessions, sensitive actions and acceptance. Physical testing does not replace independent read-only engineering review.
+
+At each meaningful engineering checkpoint prepare one self-contained `docs/buildNNN/VALIDATION.md` in the build record. Update it in place and preserve earlier versions in Git. Link it from STATE with the candidate and assignment status. Share the file at its exact handoff revision, distinct from the source commit. A documentation-only change needs no device cycle. Use [Build 005](docs/build005/VALIDATION.md) as the format example.
+
+Mark the handoff **NOT ASSIGNED** until independent review and offline checks are complete. Only **ASSIGNED** in both STATE and the handoff, with matching candidate, scope and fresh founder authorization, permits Freebuff to proceed. Mark **CLOSED** or **SUPERSEDED** after review or replacement. Reuse existing scripts and automate recurring work only when it saves effort.
+
+1. **Scope and identity.** Give the full candidate SHA, package/version, absolute archived APK path, bytes, SHA-256, signing scheme and certificate SHA-256, expected installed baseline and verification commands. Explain the change, risks, tests and review actually completed, applicable earlier evidence, remaining questions and exclusions.
+2. **Gates and setup.** Specify the device, user, OS, Home role, tools, paths, safe wake, permissions, supervision and exact allowed actions. Name separate founder decisions and pause points. Pin USB, check identity and recovery before changes. Skip an identical installation. For upgrades include executable private checkpoint, ownership, signer and stopped-process checks, the exact in-place install command and post-update state comparison. Stop on mismatch.
+3. **Ordered cases.** Supply commands or pinned local scripts with invocation, inputs and expected outputs. Separate founder interactions from automation. Define PASS, FAIL, BLOCKED and NOT TESTED per case. Scope benchmarks to the change with baseline, workload, warm-up, repetitions, units, sampling boundaries, invalid samples and decision criteria. State why any omitted measure is irrelevant. No invented thresholds.
+4. **Safety and return.** Include stop conditions, disconnect and recovery instructions, final state checks, allowed evidence and a compact report format. Filter sensitive output locally before display. Never share raw device data. Test commands offline for syntax and verify artifact pins. No need to reconstruct prior sessions.
+5. **Close the loop.** Codex checks returned identity, coverage, comparability and recovery evidence, records accepted results and gaps in STATE, reproduces and fixes confirmed defects, and issues a reviewed replacement with only affected retests. Invalidate superseded instructions. Reuse unaffected evidence and label unexecuted work honestly.
 
 ### Review and release
 

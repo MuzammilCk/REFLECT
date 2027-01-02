@@ -134,6 +134,8 @@ See the [design brief](../context.md#build-005-engineering-brief-for-the-design-
 
 ## 8. Delivered candidate and supervised validation
 
+Use the [Freebuff handoff](VALIDATION.md) for the latest assignment status and standalone procedure under the [engineering rules](../../AGENTS.md#freebuff-validation-handoffs). The current example is inactive. Prior sessions and test counts below are historical evidence. Never carry their permissions into another session.
+
 ### Validation Lab handoff · privacy and locking
 
 **Session closed.** The founder reassigned these checks to lead Codex. [C12 results and remaining limits](../STATE.md#c12-privacy-and-locking-results--1-january-2027) cover the [reviewed APK](../STATE.md#daily-driver-privacy-candidate). Any further device work requires fresh USB supervision and approval. Implementation approval does not authorize activation.

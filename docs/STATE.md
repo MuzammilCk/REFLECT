@@ -2,6 +2,8 @@
 
 ## Active work · sole authorization record
 
+**2 January 2027 · Founder accepted the focused results.** Under the [Freebuff protocol](../AGENTS.md#freebuff-validation-handoffs), Codex owns engineering, review and corrections. Freebuff handles authorized installation, ADB, physical checks and benchmarks. The [Build 005 example](build005/VALIDATION.md) for `e9612b0` and the open Recents question is **NOT ASSIGNED**. Codex verified the archived APK, signer and package locally, checked three Bash blocks with `bash -n` and simulated one successful run and 14 preflight stops. No device access, grant, Stage 2 or collection authorized.
+
 **1 January 2027 · Focused C12 privacy and locking validation closed.** The founder reassigned the [Validation Lab checks](build005/PLAN.md#validation-lab-handoff--privacy-and-locking) to lead Codex and separately approved temporary manual service use and one reversible Settings test. Installed product `e9612b0` remains on the C12. Stock Home restored, processes absent and both lock mechanisms off. No ongoing device access, activation, daily use, Stage 2, release, push or study activity authorized.
 
 **1 January 2027 · Supervised C12 validation closed.** The founder accepted local [Stage 1](build005/PLAN.md#2-stage-1--current-retirement) and authorized the six usability corrections, independent verification, private checkpoint, in-place migration and supervised validation. [Installed STROKE-only candidate](#post-stage-1-usability--1-january-2027) `be5c1f9` retains inactive CURRENT. Stock Home restored, product stopped, admin off. No ongoing daily use, further device session, Stage 2, destructive action, grant, release or push authorized.
